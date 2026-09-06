@@ -71,7 +71,7 @@ function Index() {
       if (idx < 0 || to < 0 || to >= prev.length) return prev;
       const copy = [...prev];
       const [it] = copy.splice(idx, 1);
-      copy.splice(to, 0, it);
+      if (it) copy.splice(to, 0, it);
       return copy;
     });
   }
@@ -84,7 +84,7 @@ function Index() {
       if (from < 0 || to < 0) return prev;
       const copy = [...prev];
       const [it] = copy.splice(from, 1);
-      copy.splice(to, 0, it);
+      if (it) copy.splice(to, 0, it);
       return copy;
     });
     setDragId(null);
