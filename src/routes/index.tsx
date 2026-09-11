@@ -25,7 +25,7 @@ export const Route = createFileRoute("/")({
   component: Index,
 });
 
-type Item = { id: string; url: string; dataUrl?: string };
+type Item = { id: string; url: string; dataUrl?: string; edited?: boolean };
 
 const IMG_RE = /\.(jpe?g|png|webp|gif|avif|svg|bmp)(\?|$)/i;
 
@@ -273,7 +273,7 @@ function Index() {
                         className="size-full object-contain"
                       />
                     </button>
-                    {item.dataUrl && (
+                    {item.edited && (
                       <span className="absolute bottom-2 left-2 rounded-md bg-accent px-2 py-0.5 text-[10px] font-bold text-accent-foreground">
                         editada
                       </span>
@@ -329,7 +329,7 @@ function Index() {
           onClose={() => setEditingId(null)}
           onSave={(dataUrl) => {
             setItems((prev) =>
-              prev.map((i) => (i.id === editing.id ? { ...i, dataUrl } : i)),
+              prev.map((i) => (i.id === editing.id ? { ...i, dataUrl, edited: true } : i)),
             );
             setEditingId(null);
             setStatus("Imagem editada salva na galeria.");
