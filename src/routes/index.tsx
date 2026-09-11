@@ -63,6 +63,34 @@ function Index() {
     );
   }
 
+  async function addFiles(files: FileList | null) {
+    if (!files || !files.length) return;
+    const list = Array.from(files).filter((f) => f.type.startsWith("image/"));
+    if (!list.length) {
+      setStatus("Nenhum arquivo de imagem selecionado.");
+      return;
+    }
+    const read = (f: File) =>
+      new Promise<Item>((resolve, reject) => {
+        const fr = new FileReader();
+        fr.onload = () =>
+          resolve({
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            url: f.name,
+            dataUrl: String(fr.result),
+          });
+        fr.onerror = () => reject(new Error("read"));
+        fr.readAsDataURL(f);
+      });
+    try {
+      const next = await Promise.all(list.map(read));
+      setItems((prev) => [...prev, ...next]);
+      setStatus(`${next.length} imagem(ns) do computador adicionada(s).`);
+    } catch {
+      setStatus("Não foi possível ler alguns arquivos.");
+    }
+  }
+
   function remove(id: string) {
     setItems((prev) => prev.filter((i) => i.id !== id));
   }
