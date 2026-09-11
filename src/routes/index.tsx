@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useMemo, useState } from "react";
 import { buildZip } from "@/lib/zip.functions";
+import { ImageEditor } from "@/components/ImageEditor";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -24,7 +25,7 @@ export const Route = createFileRoute("/")({
   component: Index,
 });
 
-type Item = { id: string; url: string };
+type Item = { id: string; url: string; dataUrl?: string };
 
 const IMG_RE = /\.(jpe?g|png|webp|gif|avif|svg|bmp)(\?|$)/i;
 
@@ -35,6 +36,7 @@ function Index() {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const zip = useServerFn(buildZip);
 
   const parsed = useMemo(
@@ -95,7 +97,9 @@ function Index() {
     setBusy(true);
     setStatus("Baixando e compactando…");
     try {
-      const res = await zip({ data: { urls: items.map((i) => i.url) } });
+      const res = await zip({
+        data: { items: items.map((i) => ({ url: i.url, dataUrl: i.dataUrl })) },
+      });
       if (!res.base64) {
         setStatus("Nenhuma imagem pôde ser baixada.");
         return;
