@@ -253,6 +253,12 @@ function Index() {
                     </p>
                     <div className="flex shrink-0 gap-1">
                       <button
+                        onClick={() => setEditingId(item.id)}
+                        className="rounded-md border border-border px-2 text-xs text-foreground hover:bg-secondary"
+                      >
+                        Editar
+                      </button>
+                      <button
                         onClick={() => move(item.id, -1)}
                         aria-label="Mover para trás"
                         className="rounded-md border border-border px-2 text-xs text-foreground hover:bg-secondary"
@@ -274,6 +280,20 @@ function Index() {
           )}
         </section>
       </div>
+
+      {editing && (
+        <ImageEditor
+          src={editing.dataUrl ?? editing.url}
+          onClose={() => setEditingId(null)}
+          onSave={(dataUrl) => {
+            setItems((prev) =>
+              prev.map((i) => (i.id === editing.id ? { ...i, dataUrl } : i)),
+            );
+            setEditingId(null);
+            setStatus("Imagem editada salva na galeria.");
+          }}
+        />
+      )}
     </main>
   );
 }
