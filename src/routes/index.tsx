@@ -25,7 +25,7 @@ export const Route = createFileRoute("/")({
   component: Index,
 });
 
-type Item = { id: string; url: string; dataUrl?: string };
+type Item = { id: string; url: string; dataUrl?: string; edited?: boolean };
 
 const IMG_RE = /\.(jpe?g|png|webp|gif|avif|svg|bmp)(\?|$)/i;
 
@@ -61,6 +61,34 @@ function Index() {
         ? `${next.length} imagem(ns) adicionada(s).`
         : "Nenhum link novo de imagem encontrado.",
     );
+  }
+
+  async function addFiles(files: FileList | null) {
+    if (!files || !files.length) return;
+    const list = Array.from(files).filter((f) => f.type.startsWith("image/"));
+    if (!list.length) {
+      setStatus("Nenhum arquivo de imagem selecionado.");
+      return;
+    }
+    const read = (f: File) =>
+      new Promise<Item>((resolve, reject) => {
+        const fr = new FileReader();
+        fr.onload = () =>
+          resolve({
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            url: f.name,
+            dataUrl: String(fr.result),
+          });
+        fr.onerror = () => reject(new Error("read"));
+        fr.readAsDataURL(f);
+      });
+    try {
+      const next = await Promise.all(list.map(read));
+      setItems((prev) => [...prev, ...next]);
+      setStatus(`${next.length} imagem(ns) do computador adicionada(s).`);
+    } catch {
+      setStatus("Não foi possível ler alguns arquivos.");
+    }
   }
 
   function remove(id: string) {
@@ -158,6 +186,19 @@ function Index() {
             >
               Adicionar imagens
             </button>
+            <label className="cursor-pointer rounded-lg border border-border bg-secondary px-4 py-2 text-sm font-semibold text-foreground hover:opacity-90">
+              Escolher do computador
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                className="hidden"
+                onChange={(e) => {
+                  void addFiles(e.target.files);
+                  e.target.value = "";
+                }}
+              />
+            </label>
             <label className="flex items-center gap-2 text-xs text-muted-foreground">
               <input
                 type="checkbox"
@@ -232,7 +273,7 @@ function Index() {
                         className="size-full object-contain"
                       />
                     </button>
-                    {item.dataUrl && (
+                    {item.edited && (
                       <span className="absolute bottom-2 left-2 rounded-md bg-accent px-2 py-0.5 text-[10px] font-bold text-accent-foreground">
                         editada
                       </span>
@@ -288,7 +329,7 @@ function Index() {
           onClose={() => setEditingId(null)}
           onSave={(dataUrl) => {
             setItems((prev) =>
-              prev.map((i) => (i.id === editing.id ? { ...i, dataUrl } : i)),
+              prev.map((i) => (i.id === editing.id ? { ...i, dataUrl, edited: true } : i)),
             );
             setEditingId(null);
             setStatus("Imagem editada salva na galeria.");
