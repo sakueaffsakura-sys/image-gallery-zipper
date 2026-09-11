@@ -37,6 +37,7 @@ function Index() {
   const [status, setStatus] = useState<string | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const editing = items.find((i) => i.id === editingId) ?? null;
   const zip = useServerFn(buildZip);
 
   const parsed = useMemo(
