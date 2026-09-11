@@ -218,12 +218,24 @@ function Index() {
                   }`}
                 >
                   <div className="relative aspect-square bg-secondary">
-                    <img
-                      src={item.url}
-                      alt={`Imagem ${idx + 1}`}
-                      loading="lazy"
-                      className="size-full object-contain"
-                    />
+                    <button
+                      type="button"
+                      onClick={() => setEditingId(item.id)}
+                      className="size-full"
+                      aria-label={`Editar e traduzir imagem ${idx + 1}`}
+                    >
+                      <img
+                        src={item.dataUrl ?? item.url}
+                        alt={`Imagem ${idx + 1}`}
+                        loading="lazy"
+                        className="size-full object-contain"
+                      />
+                    </button>
+                    {item.dataUrl && (
+                      <span className="absolute bottom-2 left-2 rounded-md bg-accent px-2 py-0.5 text-[10px] font-bold text-accent-foreground">
+                        editada
+                      </span>
+                    )}
                     <span className="absolute left-2 top-2 rounded-md bg-primary px-2 py-0.5 text-xs font-bold text-primary-foreground">
                       {idx + 1}
                     </span>
