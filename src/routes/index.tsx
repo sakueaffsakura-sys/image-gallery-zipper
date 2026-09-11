@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useMemo, useState } from "react";
 import { buildZip } from "@/lib/zip.functions";
+import { ImageEditor } from "@/components/ImageEditor";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -24,7 +25,7 @@ export const Route = createFileRoute("/")({
   component: Index,
 });
 
-type Item = { id: string; url: string };
+type Item = { id: string; url: string; dataUrl?: string };
 
 const IMG_RE = /\.(jpe?g|png|webp|gif|avif|svg|bmp)(\?|$)/i;
 
@@ -35,6 +36,8 @@ function Index() {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const editing = items.find((i) => i.id === editingId) ?? null;
   const zip = useServerFn(buildZip);
 
   const parsed = useMemo(
@@ -95,7 +98,9 @@ function Index() {
     setBusy(true);
     setStatus("Baixando e compactando…");
     try {
-      const res = await zip({ data: { urls: items.map((i) => i.url) } });
+      const res = await zip({
+        data: { items: items.map((i) => ({ url: i.url, dataUrl: i.dataUrl })) },
+      });
       if (!res.base64) {
         setStatus("Nenhuma imagem pôde ser baixada.");
         return;
@@ -214,12 +219,24 @@ function Index() {
                   }`}
                 >
                   <div className="relative aspect-square bg-secondary">
-                    <img
-                      src={item.url}
-                      alt={`Imagem ${idx + 1}`}
-                      loading="lazy"
-                      className="size-full object-contain"
-                    />
+                    <button
+                      type="button"
+                      onClick={() => setEditingId(item.id)}
+                      className="size-full"
+                      aria-label={`Editar e traduzir imagem ${idx + 1}`}
+                    >
+                      <img
+                        src={item.dataUrl ?? item.url}
+                        alt={`Imagem ${idx + 1}`}
+                        loading="lazy"
+                        className="size-full object-contain"
+                      />
+                    </button>
+                    {item.dataUrl && (
+                      <span className="absolute bottom-2 left-2 rounded-md bg-accent px-2 py-0.5 text-[10px] font-bold text-accent-foreground">
+                        editada
+                      </span>
+                    )}
                     <span className="absolute left-2 top-2 rounded-md bg-primary px-2 py-0.5 text-xs font-bold text-primary-foreground">
                       {idx + 1}
                     </span>
@@ -236,6 +253,12 @@ function Index() {
                       {item.url.split("/").pop()}
                     </p>
                     <div className="flex shrink-0 gap-1">
+                      <button
+                        onClick={() => setEditingId(item.id)}
+                        className="rounded-md border border-border px-2 text-xs text-foreground hover:bg-secondary"
+                      >
+                        Editar
+                      </button>
                       <button
                         onClick={() => move(item.id, -1)}
                         aria-label="Mover para trás"
@@ -258,6 +281,20 @@ function Index() {
           )}
         </section>
       </div>
+
+      {editing && (
+        <ImageEditor
+          src={editing.dataUrl ?? editing.url}
+          onClose={() => setEditingId(null)}
+          onSave={(dataUrl) => {
+            setItems((prev) =>
+              prev.map((i) => (i.id === editing.id ? { ...i, dataUrl } : i)),
+            );
+            setEditingId(null);
+            setStatus("Imagem editada salva na galeria.");
+          }}
+        />
+      )}
     </main>
   );
 }
