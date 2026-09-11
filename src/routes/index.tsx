@@ -186,6 +186,19 @@ function Index() {
             >
               Adicionar imagens
             </button>
+            <label className="cursor-pointer rounded-lg border border-border bg-secondary px-4 py-2 text-sm font-semibold text-foreground hover:opacity-90">
+              Escolher do computador
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                className="hidden"
+                onChange={(e) => {
+                  void addFiles(e.target.files);
+                  e.target.value = "";
+                }}
+              />
+            </label>
             <label className="flex items-center gap-2 text-xs text-muted-foreground">
               <input
                 type="checkbox"
