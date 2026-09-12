@@ -1,0 +1,14 @@
+import '@fontsource/comic-neue/400.css';
+import '@fontsource/comic-neue/700.css';
+import '@fontsource/bangers';
+import '@fontsource/anton';
+import '@fontsource/archivo-black';
+import '@fontsource/permanent-marker';
+import '@fontsource/kalam';
+import '@fontsource/patrick-hand';
+import '@fontsource/caveat';
+import '@fontsource/oswald';
+import '@fontsource/roboto-condensed';
+import '@fontsource/bebas-neue';
+import '@fontsource/luckiest-guy';
+export const comicFonts = ['Comic Neue','Bangers','Anton','Archivo Black','Permanent Marker','Kalam','Patrick Hand','Caveat','Oswald','Roboto Condensed','Bebas Neue','Luckiest Guy'];
