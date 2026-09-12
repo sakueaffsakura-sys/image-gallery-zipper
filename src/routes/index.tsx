@@ -2,12 +2,14 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useMemo, useState } from "react";
 import { buildZip } from "@/lib/zip.functions";
+import { Button } from "@/components/ui/button";
+import { Images, Upload, Sparkles } from "lucide-react";
 import { ImageEditor } from "@/components/ImageEditor";
 
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "ZipShot — Cole URLs, organize e baixe imagens em ZIP" },
+      { title: "ZipShot Studio — Editor de mangá e manhwa" },
       {
         name: "description",
         content:
@@ -154,18 +156,17 @@ function Index() {
     <main className="min-h-screen" style={{ background: "var(--gradient-hero)" }}>
       <div className="mx-auto max-w-6xl px-5 py-10">
         <header className="mb-8">
-          <p className="text-xs font-semibold uppercase tracking-[0.25em] text-primary">ZipShot</p>
-          <h1 className="mt-2 text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
-            Cole os links, organize e baixe tudo em um ZIP
+          <p className="flex items-center gap-2 text-xs font-semibold uppercase text-primary"><Sparkles size={15}/> MANGÁ · MANHWA · COMICS</p>
+          <h1 className="mt-2 text-3xl font-bold tracking-normal text-foreground sm:text-4xl">
+            ZipShot Studio
           </h1>
           <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-            Um link por linha. As imagens aparecem na galeria abaixo, onde você pode remover,
-            arrastar ou usar as setas para mudar a ordem.
+            Seu próximo capítulo começa aqui.
           </p>
         </header>
 
         <section
-          className="rounded-xl border border-border bg-card p-5"
+          className="border-y border-border bg-card/40 py-6"
           style={{ boxShadow: "var(--shadow-panel)" }}
         >
           <label htmlFor="urls" className="text-sm font-medium text-foreground">
@@ -175,19 +176,19 @@ function Index() {
             id="urls"
             value={raw}
             onChange={(e) => setRaw(e.target.value)}
-            rows={7}
+            rows={4}
             placeholder="https://exemplo.com/foto1.jpg&#10;https://exemplo.com/foto2.png"
             className="mt-2 w-full resize-y rounded-lg border border-input bg-background px-3 py-2 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring"
           />
           <div className="mt-3 flex flex-wrap items-center gap-3">
-            <button
+            <Button
               onClick={add}
               className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
             >
-              Adicionar imagens
-            </button>
+              <Images size={16}/> Adicionar imagens
+            </Button>
             <label className="cursor-pointer rounded-lg border border-border bg-secondary px-4 py-2 text-sm font-semibold text-foreground hover:opacity-90">
-              Escolher do computador
+              <Upload className="inline mr-2" size={16}/> Escolher do computador
               <input
                 type="file"
                 accept="image/*"
@@ -204,7 +205,7 @@ function Index() {
                 type="checkbox"
                 checked={onlyImages}
                 onChange={(e) => setOnlyImages(e.target.checked)}
-                className="size-4 accent-[oklch(0.79_0.16_78)]"
+                className="size-4 accent-primary"
               />
               Ignorar links que não são imagens
             </label>
@@ -223,28 +224,28 @@ function Index() {
               </span>
             </h2>
             <div className="flex items-center gap-2">
-              <button
+              <Button
                 onClick={() => setItems([])}
                 disabled={!items.length}
                 className="rounded-lg border border-border px-3 py-2 text-sm text-foreground transition-colors hover:bg-secondary disabled:opacity-40"
               >
                 Limpar
-              </button>
-              <button
+              </Button>
+              <Button
                 onClick={download}
                 disabled={!items.length || busy}
                 className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
               >
                 {busy ? "Compactando…" : "Baixar ZIP"}
-              </button>
+              </Button>
             </div>
           </div>
 
           {status && <p className="mt-3 text-xs text-muted-foreground">{status}</p>}
 
           {items.length === 0 ? (
-            <div className="mt-6 rounded-xl border border-dashed border-border p-12 text-center text-sm text-muted-foreground">
-              Nenhuma imagem ainda. Cole os links acima e clique em “Adicionar imagens”.
+            <div className="mt-6 rounded-lg border border-dashed border-border p-12 text-center text-sm text-muted-foreground">
+              Sua galeria está vazia.
             </div>
           ) : (
             <ul className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
@@ -255,12 +256,12 @@ function Index() {
                   onDragStart={() => setDragId(item.id)}
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={() => dropOn(item.id)}
-                  className={`group overflow-hidden rounded-xl border border-border bg-card ${
+                  className={`group overflow-hidden rounded-lg border border-border bg-card ${
                     dragId === item.id ? "opacity-50" : ""
                   }`}
                 >
                   <div className="relative aspect-square bg-secondary">
-                    <button
+                    <Button
                       type="button"
                       onClick={() => setEditingId(item.id)}
                       className="size-full"
@@ -272,7 +273,7 @@ function Index() {
                         loading="lazy"
                         className="size-full object-contain"
                       />
-                    </button>
+                    </Button>
                     {item.edited && (
                       <span className="absolute bottom-2 left-2 rounded-md bg-accent px-2 py-0.5 text-[10px] font-bold text-accent-foreground">
                         editada
@@ -281,39 +282,39 @@ function Index() {
                     <span className="absolute left-2 top-2 rounded-md bg-primary px-2 py-0.5 text-xs font-bold text-primary-foreground">
                       {idx + 1}
                     </span>
-                    <button
+                    <Button
                       onClick={() => remove(item.id)}
                       aria-label="Remover imagem"
                       className="absolute right-2 top-2 rounded-md bg-destructive px-2 py-0.5 text-xs font-bold text-destructive-foreground opacity-0 transition-opacity group-hover:opacity-100"
                     >
                       ✕
-                    </button>
+                    </Button>
                   </div>
                   <div className="flex items-center justify-between gap-2 p-2">
                     <p className="truncate text-[10px] text-muted-foreground" title={item.url}>
                       {item.url.split("/").pop()}
                     </p>
                     <div className="flex shrink-0 gap-1">
-                      <button
+                      <Button
                         onClick={() => setEditingId(item.id)}
                         className="rounded-md border border-border px-2 text-xs text-foreground hover:bg-secondary"
                       >
                         Editar
-                      </button>
-                      <button
+                      </Button>
+                      <Button
                         onClick={() => move(item.id, -1)}
                         aria-label="Mover para trás"
                         className="rounded-md border border-border px-2 text-xs text-foreground hover:bg-secondary"
                       >
                         ←
-                      </button>
-                      <button
+                      </Button>
+                      <Button
                         onClick={() => move(item.id, 1)}
                         aria-label="Mover para frente"
                         className="rounded-md border border-border px-2 text-xs text-foreground hover:bg-secondary"
                       >
                         →
-                      </button>
+                      </Button>
                     </div>
                   </div>
                 </li>
