@@ -2,4 +2,4 @@
 - [x] Visual preto/roxo e galeria
 - [x] Balões, tipografia, objetos e histórico
 - [x] Tradução e restauração IA
-- [ ] Verificação de edição e exportação
+- [x] Verificação de edição e exportação
