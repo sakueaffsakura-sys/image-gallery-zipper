@@ -1,5 +1,5 @@
-# Editor de quadrinhos
-- [x] Visual preto/roxo e galeria
-- [x] Balões, tipografia, objetos e histórico
-- [x] Tradução e restauração IA
-- [x] Verificação de edição e exportação
+# Roadmap
+
+- [ ] Add batch AI automation for every chapter image
+- [ ] Add translated reading mode with progress and review states
+- [ ] Verify automation, reader, and existing editor/export flows
