@@ -23,3 +23,12 @@ export const restoreArtwork=createServerFn({method:'POST'}).inputValidator((data
  const bytes=new Uint8Array(await image.arrayBuffer());let binary='';for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,i+0x8000));
  return {dataUrl:`data:${image.headers.get('content-type')??'image/png'};base64,${btoa(binary)}`};
 });
+export type FontMatch = { fontName: string; style: string; googleFonts: string[]; notes: string };
+export const identifyFont=createServerFn({method:'POST'}).inputValidator((data:unknown)=>z.object({imageDataUrl:z.string().startsWith('data:image/').max(20000000)}).parse(data)).handler(async({data}):Promise<FontMatch>=>{
+ const key=process.env['LOVABLE_API_KEY'];if(!key)throw new Error('Serviço de IA não configurado.');
+ let runId:string|undefined;
+ const provider=createOpenAI({baseURL:'https://ai.gateway.lovable.dev/v1',apiKey:key,headers:{'Lovable-API-Key':key,'X-Lovable-AIG-SDK':'vercel-ai-sdk'},fetch:async (url,init)=>{const headers=new Headers(init?.headers);if(runId)headers.set('X-Lovable-AIG-Run-ID',runId);const res=await fetch(url,{...init,headers});runId=res.headers.get('X-Lovable-AIG-Run-ID')??runId;return res;}});
+ const result=streamText({model:provider.responses('openai/gpt-6-astra'),maxRetries:0,providerOptions:{openai:{forceReasoning:true,reasoningEffort:'low',reasoningSummary:'auto',store:false,include:['reasoning.encrypted_content']}},system:'Você é especialista em tipografia de quadrinhos (mangá, manhwa, comics). Identifique a fonte do texto na imagem. Dê o nome mais provável (pode ser comercial) e 5 alternativas visualmente parecidas que EXISTAM no Google Fonts, com nome exato da família e suporte a acentos latinos. Retorne só JSON: {"fontName":string,"style":string,"googleFonts":string[],"notes":string}.',messages:[{role:'user',content:[{type:'text',text:'Identifique a fonte deste texto.'},{type:'image',image:data.imageDataUrl}]}]});
+ const text=await result.text;const match=text.match(/\{[\s\S]*\}/);if(!match)throw new Error('A IA não conseguiu identificar a fonte. Selecione um texto mais nítido.');
+ return z.object({fontName:z.string(),style:z.string().default(''),googleFonts:z.array(z.string()).max(8),notes:z.string().default('')}).parse(JSON.parse(match[0]));
+});
