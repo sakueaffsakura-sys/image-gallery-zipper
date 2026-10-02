@@ -70,7 +70,7 @@ export async function letterPage(src: string, lines: ScriptLine[], font = "Comic
     const style = l.kind === "pensamento" ? "italic " : "";
     // Letters may spread slightly beyond the erased box (the balloon is wider than its text).
     const innerW = Math.min(w * 1.35, c.width * 0.9), innerH = Math.max(h * 1.1, c.width * 0.04);
-    const minSize = Math.max(11, Math.round(c.width * 0.02));
+    const minSize = Math.max(12, Math.round(c.width * 0.028));
     let size = Math.min(innerH, Math.round(c.width * 0.06)), rows: string[] = [];
     for (; size >= minSize; size -= 1) {
       ctx.font = `${style}${weight} ${size}px "${font}", "Comic Sans MS", sans-serif`;
