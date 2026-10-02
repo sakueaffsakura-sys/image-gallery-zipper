@@ -10,3 +10,5 @@
 <!-- LOVABLE:END -->
 
 - Keep the chapter editor as one continuous vertical page stream with only the active page mounted as an editable canvas, because this preserves editing performance while maintaining reading context.
+
+- Chapter automation reads all pages together (batched with overlap) to get per-page text boxes and translations, then letters pages client-side on canvas instead of regenerating pages with an image model, because full-page AI redraws distort art and break seams between pages.
