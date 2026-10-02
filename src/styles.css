@@ -88,7 +88,7 @@
 
 body {font-family: 'Roboto Condensed', sans-serif; letter-spacing:0;}
 button {cursor:pointer;} button:disabled{cursor:not-allowed;}
-.editor-shell {position:fixed;inset:0;z-index:50;background:var(--background);display:flex;flex-direction:column;}
+.editor-shell {position:fixed;inset:0;z-index:80;background:var(--background);display:flex;flex-direction:column;}
 .editor-header {height:72px;flex-shrink:0;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:12px 20px;gap:12px;}
 .editor-workspace {display:grid;grid-template-columns:60px minmax(0,1fr) 310px;flex:1;min-height:0;}
 .editor-tools {display:flex;flex-direction:column;align-items:center;gap:10px;padding:16px 6px;border-right:1px solid var(--border);}
