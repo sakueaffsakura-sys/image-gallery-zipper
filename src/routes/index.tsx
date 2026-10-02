@@ -7,7 +7,8 @@ import { ArrowDownAZ, BookOpen, CheckCircle2, CircleStop, FileArchive, FileText,
 import { ImageEditor } from "@/components/ImageEditor";
 import { ReaderMode } from "@/components/ReaderMode";
 import { fetchImageData } from "@/lib/image.functions";
-import { analyzeChapter, type ChapterScript } from "@/lib/translate.functions";
+import { analyzeChapter, type ScriptLine } from "@/lib/translate.functions";
+import { letterPage } from "@/lib/lettering";
 import { streamImage } from "@/lib/stream-image";
 import { deleteProject, getGlossary, glossaryText, listProjects, newProject, saveGlossary, saveProject, type GlossaryEntry, type Item, type Project } from "@/lib/projects";
 
@@ -120,33 +121,42 @@ function Index() {
     return c.toDataURL("image/jpeg", 0.75);
   }
 
-  async function analyzeAll(): Promise<Map<string, ChapterScript["pages"][number]["lines"]>> {
-    const map = new Map<string, ChapterScript["pages"][number]["lines"]>();
+  const scriptCache = useRef(new Map<string, ScriptLine[]>());
+  const originals = useRef(new Map<string, string>());
+  async function originalOf(item: Item) {
+    const known = originals.current.get(item.id);
+    if (known) return known;
+    const src = await sourceDataUrl(item);
+    if (item.processState !== "done") originals.current.set(item.id, src);
+    return src;
+  }
+
+  async function analyzeAll(ids: Set<string>) {
+    if (items.every((i) => !ids.has(i.id) || scriptCache.current.has(i.id))) return;
     let previous = "";
-    const BATCH = 30, OVERLAP = 1;
+    const BATCH = 24, OVERLAP = 1;
     for (let start = 0; start < items.length; start += BATCH - OVERLAP) {
-      if (stopRequested.current) break;
+      if (stopRequested.current) return;
       const slice = items.slice(start, start + BATCH);
       const msg = `Lendo capítulo inteiro: páginas ${start + 1}–${start + slice.length} de ${items.length}`; setStatus(msg + "…"); setBatchPhase(msg);
-      const images = await Promise.all(slice.map(async (i) => shrink(await sourceDataUrl(i))));
+      const images = await Promise.all(slice.map(async (i) => shrink(await originalOf(i))));
       const res = await runAnalyzeChapter({ data: { images, startPage: start + 1, context: fullContext, previous } });
-      for (const pg of res.pages) { const it = items[pg.page - 1]; if (it && (!map.has(it.id) || pg.page - 1 >= start + OVERLAP || start === 0)) map.set(it.id, pg.lines); }
+      for (const pg of res.pages) { const it = items[pg.page - 1]; if (it && pg.page - 1 >= start && pg.page - 1 < start + slice.length) scriptCache.current.set(it.id, pg.lines); }
+      for (const it of slice) if (!scriptCache.current.has(it.id)) scriptCache.current.set(it.id, []);
       previous = res.summary.slice(0, 5000);
       if (start + BATCH >= items.length) break;
     }
-    return map;
   }
 
-  async function processOne(item: Item, position: number, lines?: ChapterScript["pages"][number]["lines"]) {
-    if (lines && lines.length === 0) { updateItem(item.id, { processState: "done", processError: undefined, preview: false }); return; }
-    updateItem(item.id, { processState: "processing", processError: undefined, preview: false });
+  async function processOne(item: Item, position: number) {
     setBatchCurrent(position + 1);
+    const lines = scriptCache.current.get(item.id);
+    if (!lines) { updateItem(item.id, { processState: "error", processError: "Página não foi lida pela análise do capítulo." }); return; }
+    if (!lines.length) { updateItem(item.id, { processState: "done", processError: undefined, preview: false }); return; }
+    updateItem(item.id, { processState: "processing", processError: undefined, preview: false });
     try {
-      const script = lines?.map((l, n) => `${n + 1}. "${l.original}" → "${l.translation}"${l.continues ? " (frase continua na próxima página; mantenha o corte no mesmo ponto)" : ""}`).join("\n");
-      const form = new FormData();
-      form.append("image", dataUrlFile(await sourceDataUrl(item), `pagina-${position + 1}.png`));
-      form.append("prompt", `Edite esta página de mangá, manhwa ou quadrinho para português brasileiro. Traduza SOMENTE falas, pensamentos e narração dentro de balões e caixas de texto. NÃO altere onomatopeias, efeitos sonoros, placas, logos ou qualquer outro texto desenhado na arte — mantenha-os exatamente como estão. Remova apenas a escrita original dos balões, reconstrua o fundo do balão com as cores e texturas corretas e escreva a tradução no mesmo lugar, preservando alinhamento, tamanho, cor, peso e estilo tipográfico, ajustando para caber sem cortar. Balões cortados na borda superior ou inferior da página continuam em outra página: mantenha o corte no mesmo ponto. Mantenha todo o resto da imagem idêntico; não adicione elementos. ${script ? `Use exatamente esta tradução, já revisada com o capítulo inteiro, em ordem de leitura:\n${script}` : "Traduza de forma natural."} ${fullContext ? `\nContexto e glossário: ${fullContext}` : ""}`);
-      await streamImage("/api/edit-page", form, (dataUrl, final) => updateItem(item.id, { dataUrl, edited: final, processState: final ? "done" : "processing", preview: !final }));
+      const dataUrl = await letterPage(await originalOf(item), lines);
+      updateItem(item.id, { dataUrl, edited: true, processState: "done", preview: false });
     } catch (e) {
       updateItem(item.id, { processState: "error", processError: e instanceof Error ? e.message : "Não foi possível processar esta página.", preview: false });
     }
@@ -157,14 +167,18 @@ function Index() {
     stopRequested.current = false;
     setBatchBusy(true);
     const queue = items.filter((i) => mode === "failed" ? i.processState === "error" : mode === "selected" ? selected.has(i.id) : i.processState !== "done");
-    let scripts: Map<string, ChapterScript["pages"][number]["lines"]> | undefined;
-    try { scripts = await analyzeAll(); }
-    catch (e) { setStatus(`Leitura do capítulo falhou (${e instanceof Error ? e.message : "erro"}); traduzindo página por página.`); }
+    try {
+      await analyzeAll(new Set(queue.map((i) => i.id)));
+    } catch (e) {
+      setBatchPhase(""); setBatchBusy(false);
+      setStatus(`A leitura do capítulo falhou: ${e instanceof Error ? e.message : "erro"}. Nenhuma página foi alterada.`);
+      return;
+    }
     setBatchPhase("");
-    setStatus(`Automação iniciada para ${queue.length} página(s).`);
+    setStatus(`Aplicando tradução em ${queue.length} página(s)…`);
     for (const item of queue) {
       if (stopRequested.current) break;
-      await processOne(item, items.findIndex((c) => c.id === item.id), scripts?.get(item.id));
+      await processOne(item, items.findIndex((c) => c.id === item.id));
     }
     setBatchBusy(false);
     setStatus(stopRequested.current ? "Automação pausada. O progresso foi mantido." : "Automação concluída. Revise as páginas no modo leitura.");
