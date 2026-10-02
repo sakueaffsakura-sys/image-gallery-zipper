@@ -11,7 +11,7 @@ type Obj={id:string;kind:'text'|'balloon';x:number;y:number;w:number;h:number;an
 type Rect={x:number;y:number;w:number;h:number};
 type Snapshot={image:ImageData;objects:Obj[]};
 type ChapterItem={id:string;url:string;dataUrl?:string;processState?:'waiting'|'processing'|'done'|'error';preview?:boolean};
-type Automation={busy:boolean;current:number;total:number;onStart:()=>void;onPause:()=>void;onRetry:()=>void;hasErrors:boolean;phase?:string};
+type Automation={busy:boolean;current:number;total:number;onStart:()=>void;onPause:()=>void;onRetry:()=>void;hasErrors:boolean;phase?:string|undefined};
 const defaults:Omit<Obj,'id'|'kind'|'x'|'y'>={w:240,h:140,angle:0,text:'',font:'Comic Neue',fontSize:26,color:'#171717',fill:'#ffffff',border:3,shape:'fala',tail:30,bold:true,italic:false,outline:false,align:'center',lineHeight:1.2};
 export function ImageEditor({src,onClose,onSave,page,onNavigate,chapterItems,activeId,onSelectPage,automation,initialContext=''}:{initialContext?:string;src:string;onClose:()=>void;onSave:(url:string)=>void;page?:{index:number;total:number};onNavigate?:(delta:number,url:string)=>void;chapterItems?:ChapterItem[];activeId?:string;onSelectPage?:(id:string,url:string)=>void;automation?:Automation}){
  const canvas=useRef<HTMLCanvasElement>(null),base=useRef<HTMLCanvasElement|null>(null),activePage=useRef<HTMLElement>(null),history=useRef<Snapshot[]>([]),future=useRef<Snapshot[]>([]),gesture=useRef<{x:number;y:number;id?:string;ox?:number;oy?:number}|null>(null);
