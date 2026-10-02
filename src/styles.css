@@ -98,8 +98,8 @@ button {cursor:pointer;} button:disabled{cursor:not-allowed;}
 .canvas-scroll {overflow:auto;flex:1;padding:32px;}
 .canvas-scroll canvas {display:block;margin:auto;touch-action:none;max-width:none;box-shadow:var(--shadow-panel);}
 .chapter-scroll{padding:0;background:var(--background);scroll-behavior:smooth;}
-.chapter-page{position:relative;display:block;width:max-content;max-width:100%;margin:0 auto;border:0;background:var(--background);line-height:0;text-align:center;}
-.chapter-page img{display:block;width:auto;max-width:100%;height:auto;margin:0 auto;}
+.chapter-page{position:relative;display:block;max-width:100%;margin:0 auto;border:0;background:var(--background);line-height:0;text-align:center;}
+.chapter-page img{display:block;width:100%;height:auto;margin:0 auto;}
 .chapter-page canvas{margin:0 auto;max-width:none;outline:2px solid var(--primary);outline-offset:-2px;}
 .chapter-page-label{position:absolute;top:8px;left:8px;z-index:1;padding:4px 7px;border:1px solid var(--border);border-radius:5px;background:color-mix(in oklch,var(--background) 86%,transparent);color:var(--foreground);font-size:10px;line-height:1.2;opacity:0;transition:opacity .15s ease;}
 .chapter-page:hover .chapter-page-label,.chapter-page:focus-visible .chapter-page-label,.chapter-page.active .chapter-page-label{opacity:.9;}
