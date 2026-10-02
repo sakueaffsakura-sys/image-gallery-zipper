@@ -31,7 +31,7 @@ export const Route = createFileRoute("/")({
 });
 
 type ProcessState = "waiting" | "processing" | "done" | "error";
-type Item = { id: string; url: string; dataUrl?: string; edited?: boolean; processState?: ProcessState; processError?: string; preview?: boolean };
+type Item = { id: string; url: string; dataUrl?: string; edited?: boolean; processState?: ProcessState; processError?: string | undefined; preview?: boolean };
 
 const IMG_RE = /\.(jpe?g|png|webp|gif|avif|svg|bmp)(\?|$)/i;
 
@@ -397,9 +397,18 @@ function Index() {
         </section>
       </div>
 
+      {readerOpen && <ReaderMode items={items} onClose={() => !editingId && setReaderOpen(false)} onEdit={(id) => setEditingId(id)}/>}
       {editing && (
         <ImageEditor
+          key={editing.id}
           src={editing.dataUrl ?? editing.url}
+          page={{ index: items.findIndex((i) => i.id === editing.id), total: items.length }}
+          onNavigate={(delta, dataUrl) => {
+            const idx = items.findIndex((i) => i.id === editing.id);
+            setItems((prev) => prev.map((i) => (i.id === editing.id ? { ...i, dataUrl, edited: true } : i)));
+            const next = items[idx + delta];
+            if (next) setEditingId(next.id);
+          }}
           onClose={() => setEditingId(null)}
           onSave={(dataUrl) => {
             setItems((prev) =>
@@ -410,7 +419,6 @@ function Index() {
           }}
         />
       )}
-      {readerOpen && <ReaderMode items={items} onClose={() => setReaderOpen(false)} onEdit={(id) => { setReaderOpen(false); setEditingId(id); }}/>} 
     </main>
   );
 }
