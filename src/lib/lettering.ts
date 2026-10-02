@@ -73,9 +73,11 @@ export async function letterPage(src: string, lines: ScriptLine[], font = "Comic
     const w = Math.min(c.width - x, (nw / 1000) * c.width + padX * 2);
     const h = Math.min(c.height - y, (nh / 1000) * c.height + padY * 2);
     if (w < 6 || h < 6) continue;
-    const sampled = sampleBorder(ctx, x, y, w, h);
-    ctx.fillStyle = l.bg && l.bg !== "#ffffff" ? (l.bg.startsWith("#") ? l.bg : `#${l.bg}`) : sampled;
-    ctx.fillRect(x, y, w, h);
+    if (!l.needsArtworkRestore) {
+      const sampled = sampleBorder(ctx, x, y, w, h);
+      ctx.fillStyle = l.bg && l.bg !== "#ffffff" ? (l.bg.startsWith("#") ? l.bg : `#${l.bg}`) : sampled;
+      ctx.fillRect(x, y, w, h);
+    }
 
     const text = l.uppercase ? l.translation.toLocaleUpperCase("pt-BR") : l.translation;
     const weight = l.bold || l.kind === "grito" ? "700" : "700";

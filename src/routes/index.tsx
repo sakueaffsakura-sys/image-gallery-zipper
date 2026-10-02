@@ -9,6 +9,7 @@ import { ReaderMode } from "@/components/ReaderMode";
 import { fetchImageData } from "@/lib/image.functions";
 import { analyzeChapter, type ScriptLine } from "@/lib/translate.functions";
 import { letterPage } from "@/lib/lettering";
+import { restoreArtworkRegions } from "@/lib/selective-restoration";
 import { deleteProject, getGlossary, glossaryText, listProjects, newProject, saveGlossary, saveProject, type GlossaryEntry, type Item, type Project } from "@/lib/projects";
 
 export const Route = createFileRoute("/")({
@@ -163,7 +164,16 @@ function Index() {
     if (!lines.length) { updateItem(item.id, { processState: "done", processError: undefined, preview: false }); return; }
     updateItem(item.id, { processState: "processing", processError: undefined, preview: false });
     try {
-      const dataUrl = await letterPage(await originalOf(item), lines);
+      const original = await originalOf(item);
+      const restoreCount = lines.filter((line) => line.needsArtworkRestore).length;
+      const restored = restoreCount
+        ? await restoreArtworkRegions(original, lines, (current, total) => {
+            const phase = `Reconstruindo desenho: área ${current} de ${total} · página ${position + 1}`;
+            setBatchPhase(phase);
+            setStatus(phase + "…");
+          })
+        : original;
+      const dataUrl = await letterPage(restored, lines);
       updateItem(item.id, { dataUrl, edited: true, processState: "done", preview: false });
     } catch (e) {
       updateItem(item.id, { processState: "error", processError: e instanceof Error ? e.message : "Não foi possível processar esta página.", preview: false });
