@@ -7,6 +7,7 @@ import { ArrowDownAZ, BookOpen, CheckCircle2, CircleStop, FileArchive, FileText,
 import { ImageEditor } from "@/components/ImageEditor";
 import { ReaderMode } from "@/components/ReaderMode";
 import { fetchImageData } from "@/lib/image.functions";
+import { analyzeChapter, type ChapterScript } from "@/lib/translate.functions";
 import { streamImage } from "@/lib/stream-image";
 import { deleteProject, getGlossary, glossaryText, listProjects, newProject, saveGlossary, saveProject, type GlossaryEntry, type Item, type Project } from "@/lib/projects";
 
@@ -46,6 +47,7 @@ function Index() {
   const stopRequested = useRef(false);
   const zip = useServerFn(buildZip);
   const loadImage = useServerFn(fetchImageData);
+  const runAnalyzeChapter = useServerFn(analyzeChapter);
 
   const items = project?.items ?? [];
   const setItems = (fn: (prev: Item[]) => Item[]) => setProject((p) => (p ? { ...p, items: fn(p.items) } : p));
@@ -109,13 +111,40 @@ function Index() {
   }
   const updateItem = (id: string, patch: Partial<Item>) => setItems((c) => c.map((i) => (i.id === id ? { ...i, ...patch } : i)));
 
-  async function processOne(item: Item, position: number) {
+  async function shrink(dataUrl: string) {
+    const img = new Image(); img.src = dataUrl; await img.decode();
+    const scale = Math.min(1, 900 / img.width, 2400 / img.height);
+    const c = document.createElement("canvas"); c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+    c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", 0.75);
+  }
+
+  async function analyzeAll(): Promise<Map<string, ChapterScript["pages"][number]["lines"]>> {
+    const map = new Map<string, ChapterScript["pages"][number]["lines"]>();
+    let previous = "";
+    const BATCH = 30, OVERLAP = 1;
+    for (let start = 0; start < items.length; start += BATCH - OVERLAP) {
+      if (stopRequested.current) break;
+      const slice = items.slice(start, start + BATCH);
+      setStatus(`IA lendo o capítulo inteiro (páginas ${start + 1}–${start + slice.length} de ${items.length})…`);
+      const images = await Promise.all(slice.map(async (i) => shrink(await sourceDataUrl(i))));
+      const res = await runAnalyzeChapter({ data: { images, startPage: start + 1, context: fullContext, previous } });
+      for (const pg of res.pages) { const it = items[pg.page - 1]; if (it && (!map.has(it.id) || pg.page - 1 >= start + OVERLAP || start === 0)) map.set(it.id, pg.lines); }
+      previous = res.summary.slice(0, 5000);
+      if (start + BATCH >= items.length) break;
+    }
+    return map;
+  }
+
+  async function processOne(item: Item, position: number, lines?: ChapterScript["pages"][number]["lines"]) {
+    if (lines && lines.length === 0) { updateItem(item.id, { processState: "done", processError: undefined, preview: false }); return; }
     updateItem(item.id, { processState: "processing", processError: undefined, preview: false });
     setBatchCurrent(position + 1);
     try {
+      const script = lines?.map((l, n) => `${n + 1}. "${l.original}" → "${l.translation}"${l.continues ? " (frase continua na próxima página; mantenha o corte no mesmo ponto)" : ""}`).join("\n");
       const form = new FormData();
       form.append("image", dataUrlFile(await sourceDataUrl(item), `pagina-${position + 1}.png`));
-      form.append("prompt", `Edite esta página completa de mangá, manhwa ou quadrinho para uma edição profissional em português brasileiro. Primeiro identifique visualmente todo texto e sua ordem de leitura. Remova integralmente apenas a escrita original. Reconstrua atrás dela o desenho, cores, texturas, retículas, linhas e sombras, mantendo personagens, enquadramento, balões e todos os demais elementos idênticos. Depois escreva a tradução natural em português brasileiro exatamente nas regiões correspondentes, preservando intenção, emoção, hierarquia, alinhamento, ângulo, tamanho, cor, estilo e aparência tipográfica. Ajuste a redação para caber sem cortar ou sobrepor. Sons e efeitos visuais também devem ser traduzidos e redesenhados no mesmo estilo quando houver espaço; preserve nomes próprios. Não acrescente explicações, assinaturas, marcas ou novos elementos. ${fullContext ? `Contexto e glossário do capítulo: ${fullContext}` : ""}`);
+      form.append("prompt", `Edite esta página de mangá, manhwa ou quadrinho para português brasileiro. Traduza SOMENTE falas, pensamentos e narração dentro de balões e caixas de texto. NÃO altere onomatopeias, efeitos sonoros, placas, logos ou qualquer outro texto desenhado na arte — mantenha-os exatamente como estão. Remova apenas a escrita original dos balões, reconstrua o fundo do balão com as cores e texturas corretas e escreva a tradução no mesmo lugar, preservando alinhamento, tamanho, cor, peso e estilo tipográfico, ajustando para caber sem cortar. Balões cortados na borda superior ou inferior da página continuam em outra página: mantenha o corte no mesmo ponto. Mantenha todo o resto da imagem idêntico; não adicione elementos. ${script ? `Use exatamente esta tradução, já revisada com o capítulo inteiro, em ordem de leitura:\n${script}` : "Traduza de forma natural."} ${fullContext ? `\nContexto e glossário: ${fullContext}` : ""}`);
       await streamImage("/api/edit-page", form, (dataUrl, final) => updateItem(item.id, { dataUrl, edited: final, processState: final ? "done" : "processing", preview: !final }));
     } catch (e) {
       updateItem(item.id, { processState: "error", processError: e instanceof Error ? e.message : "Não foi possível processar esta página.", preview: false });
@@ -127,10 +156,13 @@ function Index() {
     stopRequested.current = false;
     setBatchBusy(true);
     const queue = items.filter((i) => mode === "failed" ? i.processState === "error" : mode === "selected" ? selected.has(i.id) : i.processState !== "done");
+    let scripts: Map<string, ChapterScript["pages"][number]["lines"]> | undefined;
+    try { scripts = await analyzeAll(); }
+    catch (e) { setStatus(`Leitura do capítulo falhou (${e instanceof Error ? e.message : "erro"}); traduzindo página por página.`); }
     setStatus(`Automação iniciada para ${queue.length} página(s).`);
     for (const item of queue) {
       if (stopRequested.current) break;
-      await processOne(item, items.findIndex((c) => c.id === item.id));
+      await processOne(item, items.findIndex((c) => c.id === item.id), scripts?.get(item.id));
     }
     setBatchBusy(false);
     setStatus(stopRequested.current ? "Automação pausada. O progresso foi mantido." : "Automação concluída. Revise as páginas no modo leitura.");
