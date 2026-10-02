@@ -48,6 +48,7 @@ function Index() {
   const zip = useServerFn(buildZip);
   const loadImage = useServerFn(fetchImageData);
   const runAnalyzeChapter = useServerFn(analyzeChapter);
+  const [batchPhase, setBatchPhase] = useState("");
 
   const items = project?.items ?? [];
   const setItems = (fn: (prev: Item[]) => Item[]) => setProject((p) => (p ? { ...p, items: fn(p.items) } : p));
@@ -126,7 +127,7 @@ function Index() {
     for (let start = 0; start < items.length; start += BATCH - OVERLAP) {
       if (stopRequested.current) break;
       const slice = items.slice(start, start + BATCH);
-      setStatus(`IA lendo o capítulo inteiro (páginas ${start + 1}–${start + slice.length} de ${items.length})…`);
+      const msg = `Lendo capítulo inteiro: páginas ${start + 1}–${start + slice.length} de ${items.length}`; setStatus(msg + "…"); setBatchPhase(msg);
       const images = await Promise.all(slice.map(async (i) => shrink(await sourceDataUrl(i))));
       const res = await runAnalyzeChapter({ data: { images, startPage: start + 1, context: fullContext, previous } });
       for (const pg of res.pages) { const it = items[pg.page - 1]; if (it && (!map.has(it.id) || pg.page - 1 >= start + OVERLAP || start === 0)) map.set(it.id, pg.lines); }
@@ -159,6 +160,7 @@ function Index() {
     let scripts: Map<string, ChapterScript["pages"][number]["lines"]> | undefined;
     try { scripts = await analyzeAll(); }
     catch (e) { setStatus(`Leitura do capítulo falhou (${e instanceof Error ? e.message : "erro"}); traduzindo página por página.`); }
+    setBatchPhase("");
     setStatus(`Automação iniciada para ${queue.length} página(s).`);
     for (const item of queue) {
       if (stopRequested.current) break;
@@ -374,6 +376,7 @@ function Index() {
             current: batchCurrent,
             total: items.length,
             hasErrors: stats.error > 0,
+      phase: batchPhase || undefined,
             onStart: () => void processChapter(),
             onPause: () => { stopRequested.current = true; },
             onRetry: () => void processChapter("failed"),
