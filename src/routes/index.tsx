@@ -9,7 +9,6 @@ import { ReaderMode } from "@/components/ReaderMode";
 import { fetchImageData } from "@/lib/image.functions";
 import { analyzeChapter, type ScriptLine } from "@/lib/translate.functions";
 import { letterPage } from "@/lib/lettering";
-import { streamImage } from "@/lib/stream-image";
 import { deleteProject, getGlossary, glossaryText, listProjects, newProject, saveGlossary, saveProject, type GlossaryEntry, type Item, type Project } from "@/lib/projects";
 
 export const Route = createFileRoute("/")({
@@ -103,13 +102,6 @@ function Index() {
   async function sourceDataUrl(item: Item) {
     if (item.dataUrl?.startsWith("data:image/")) return item.dataUrl;
     return (await loadImage({ data: { url: item.url } })).dataUrl;
-  }
-  function dataUrlFile(dataUrl: string, name: string) {
-    const [header, encoded = ""] = dataUrl.split(",");
-    const type = header?.match(/data:([^;]+)/)?.[1] ?? "image/png";
-    const bin = atob(encoded); const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    return new File([bytes], name, { type });
   }
   const updateItem = (id: string, patch: Partial<Item>) => setItems((c) => c.map((i) => (i.id === id ? { ...i, ...patch } : i)));
 
