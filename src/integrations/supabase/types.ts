@@ -14,7 +14,48 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      font_library: {
+        Row: {
+          created_at: string
+          detected_font: string | null
+          font_data: string
+          id: string
+          mime_type: string
+          name: string
+          normalized_name: string
+          source: string
+          stylesheet_url: string | null
+          updated_at: string
+          usage_count: number
+        }
+        Insert: {
+          created_at?: string
+          detected_font?: string | null
+          font_data: string
+          id?: string
+          mime_type?: string
+          name: string
+          normalized_name: string
+          source?: string
+          stylesheet_url?: string | null
+          updated_at?: string
+          usage_count?: number
+        }
+        Update: {
+          created_at?: string
+          detected_font?: string | null
+          font_data?: string
+          id?: string
+          mime_type?: string
+          name?: string
+          normalized_name?: string
+          source?: string
+          stylesheet_url?: string | null
+          updated_at?: string
+          usage_count?: number
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
