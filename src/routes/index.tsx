@@ -148,7 +148,8 @@ function Index() {
         const it = items[index];
         if (it && index >= start && index < start + window.length) scriptCache.current.set(it.id, pg.lines);
       }
-      const advance = window.length === 3 && res.trailingCut ? 2 : window.length;
+      // The third page supplies continuation context, then becomes the first page of the next pair.
+      const advance = window.length === 3 ? 2 : window.length;
       for (const it of window.slice(0, advance)) if (!scriptCache.current.has(it.id)) scriptCache.current.set(it.id, []);
       previous = res.summary.slice(0, 5000);
       start += Math.max(1, advance);
