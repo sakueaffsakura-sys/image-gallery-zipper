@@ -126,17 +126,32 @@ function Index() {
   async function analyzeAll(ids: Set<string>) {
     if (items.every((i) => !ids.has(i.id) || scriptCache.current.has(i.id))) return;
     let previous = "";
-    const BATCH = 24, OVERLAP = 1;
-    for (let start = 0; start < items.length; start += BATCH - OVERLAP) {
+    let start = 0;
+    while (start < items.length) {
       if (stopRequested.current) return;
-      const slice = items.slice(start, start + BATCH);
-      const msg = `Lendo capítulo inteiro: páginas ${start + 1}–${start + slice.length} de ${items.length}`; setStatus(msg + "…"); setBatchPhase(msg);
-      const images = await Promise.all(slice.map(async (i) => shrink(await originalOf(i))));
-      const res = await runAnalyzeChapter({ data: { images, startPage: start + 1, context: fullContext, previous } });
-      for (const pg of res.pages) { const it = items[pg.page - 1]; if (it && pg.page - 1 >= start && pg.page - 1 < start + slice.length) scriptCache.current.set(it.id, pg.lines); }
-      for (const it of slice) if (!scriptCache.current.has(it.id)) scriptCache.current.set(it.id, []);
+      const pair = items.slice(start, start + 2);
+      const pairLabel = pair.length === 1 ? `página ${start + 1}` : `páginas ${start + 1}–${start + 2}`;
+      let msg = `Analisando 2 por vez: ${pairLabel} de ${items.length}`;
+      setStatus(msg + "…"); setBatchPhase(msg);
+      let window = pair;
+      let images = await Promise.all(window.map(async (i) => shrink(await originalOf(i))));
+      let res = await runAnalyzeChapter({ data: { images, startPage: start + 1, context: fullContext, previous } });
+      if (res.trailingCut && items[start + 2]) {
+        window = items.slice(start, start + 3);
+        msg = `Fala cortada detectada: analisando páginas ${start + 1}–${start + 3} juntas`;
+        setStatus(msg + "…"); setBatchPhase(msg);
+        images = await Promise.all(window.map(async (i) => shrink(await originalOf(i))));
+        res = await runAnalyzeChapter({ data: { images, startPage: start + 1, context: fullContext, previous } });
+      }
+      for (const pg of res.pages) {
+        const index = pg.page - 1;
+        const it = items[index];
+        if (it && index >= start && index < start + window.length) scriptCache.current.set(it.id, pg.lines);
+      }
+      const advance = window.length === 3 && res.trailingCut ? 2 : window.length;
+      for (const it of window.slice(0, advance)) if (!scriptCache.current.has(it.id)) scriptCache.current.set(it.id, []);
       previous = res.summary.slice(0, 5000);
-      if (start + BATCH >= items.length) break;
+      start += Math.max(1, advance);
     }
   }
 
