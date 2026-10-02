@@ -31,7 +31,7 @@ export const Route = createFileRoute("/")({
 });
 
 type ProcessState = "waiting" | "processing" | "done" | "error";
-type Item = { id: string; url: string; dataUrl?: string; edited?: boolean; processState?: ProcessState; processError?: string; preview?: boolean };
+type Item = { id: string; url: string; dataUrl?: string; edited?: boolean; processState?: ProcessState; processError?: string | undefined; preview?: boolean };
 
 const IMG_RE = /\.(jpe?g|png|webp|gif|avif|svg|bmp)(\?|$)/i;
 
