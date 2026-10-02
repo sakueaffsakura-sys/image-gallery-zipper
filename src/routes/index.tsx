@@ -399,7 +399,15 @@ function Index() {
 
       {editing && (
         <ImageEditor
+          key={editing.id}
           src={editing.dataUrl ?? editing.url}
+          page={{ index: items.findIndex((i) => i.id === editing.id), total: items.length }}
+          onNavigate={(delta, dataUrl) => {
+            const idx = items.findIndex((i) => i.id === editing.id);
+            setItems((prev) => prev.map((i) => (i.id === editing.id ? { ...i, dataUrl, edited: true } : i)));
+            const next = items[idx + delta];
+            if (next) setEditingId(next.id);
+          }}
           onClose={() => setEditingId(null)}
           onSave={(dataUrl) => {
             setItems((prev) =>
@@ -410,7 +418,7 @@ function Index() {
           }}
         />
       )}
-      {readerOpen && <ReaderMode items={items} onClose={() => setReaderOpen(false)} onEdit={(id) => { setReaderOpen(false); setEditingId(id); }}/>} 
+      {readerOpen && <ReaderMode items={items} onClose={() => setReaderOpen(false)} onEdit={(id) => setEditingId(id)}/>}
     </main>
   );
 }
