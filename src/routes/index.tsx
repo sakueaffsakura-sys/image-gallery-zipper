@@ -308,7 +308,6 @@ function Index() {
                   {item.preview && <div className="preview-label">IA desenhando…</div>}
                   <div className="dash-page-bar">
                     <button aria-label="Mover para trás" onClick={() => move(item.id, -1)}>←</button>
-                    <button onClick={() => void processChapter("selected").then(() => {})} hidden/>
                     <button aria-label="Mover para frente" onClick={() => move(item.id, 1)}>→</button>
                     <button aria-label="Remover página" onClick={() => setItems((p) => p.filter((i) => i.id !== item.id))}><Trash2 size={12}/></button>
                   </div>
