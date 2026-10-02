@@ -1,10 +1,13 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { buildZip } from "@/lib/zip.functions";
 import { Button } from "@/components/ui/button";
-import { Images, Upload, Sparkles } from "lucide-react";
+import { BookOpen, CircleStop, Images, Play, RefreshCw, Sparkles, Upload } from "lucide-react";
 import { ImageEditor } from "@/components/ImageEditor";
+import { ReaderMode } from "@/components/ReaderMode";
+import { fetchImageData } from "@/lib/image.functions";
+import { streamImage } from "@/lib/stream-image";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -27,7 +30,8 @@ export const Route = createFileRoute("/")({
   component: Index,
 });
 
-type Item = { id: string; url: string; dataUrl?: string; edited?: boolean };
+type ProcessState = "waiting" | "processing" | "done" | "error";
+type Item = { id: string; url: string; dataUrl?: string; edited?: boolean; processState?: ProcessState; processError?: string; preview?: boolean };
 
 const IMG_RE = /\.(jpe?g|png|webp|gif|avif|svg|bmp)(\?|$)/i;
 
@@ -39,8 +43,14 @@ function Index() {
   const [status, setStatus] = useState<string | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [readerOpen, setReaderOpen] = useState(false);
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [batchCurrent, setBatchCurrent] = useState(0);
+  const [batchContext, setBatchContext] = useState("");
+  const stopRequested = useRef(false);
   const editing = items.find((i) => i.id === editingId) ?? null;
   const zip = useServerFn(buildZip);
+  const loadImage = useServerFn(fetchImageData);
 
   const parsed = useMemo(
     () =>
@@ -95,6 +105,56 @@ function Index() {
 
   function remove(id: string) {
     setItems((prev) => prev.filter((i) => i.id !== id));
+  }
+
+  async function sourceDataUrl(item: Item) {
+    if (item.dataUrl?.startsWith("data:image/")) return item.dataUrl;
+    return (await loadImage({ data: { url: item.url } })).dataUrl;
+  }
+
+  function dataUrlFile(dataUrl: string, name: string) {
+    const [header, encoded = ""] = dataUrl.split(",");
+    const type = header?.match(/data:([^;]+)/)?.[1] ?? "image/png";
+    const binary = atob(encoded);
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+    return new File([bytes], name, { type });
+  }
+
+  function updateItem(id: string, patch: Partial<Item>) {
+    setItems((current) => current.map((item) => item.id === id ? { ...item, ...patch } : item));
+  }
+
+  async function processOne(item: Item, position: number) {
+    updateItem(item.id, { processState: "processing", processError: undefined, preview: false });
+    setBatchCurrent(position + 1);
+    try {
+      const source = await sourceDataUrl(item);
+      const form = new FormData();
+      form.append("image", dataUrlFile(source, `pagina-${position + 1}.png`));
+      form.append("prompt", `Edite esta página completa de mangá, manhwa ou quadrinho para uma edição profissional em português brasileiro. Primeiro identifique visualmente todo texto e sua ordem de leitura. Remova integralmente apenas a escrita original. Reconstrua atrás dela o desenho, cores, texturas, retículas, linhas e sombras, mantendo personagens, enquadramento, balões e todos os demais elementos idênticos. Depois escreva a tradução natural em português brasileiro exatamente nas regiões correspondentes, preservando intenção, emoção, hierarquia, alinhamento, ângulo, tamanho, cor, estilo e aparência tipográfica. Ajuste a redação para caber sem cortar ou sobrepor. Sons e efeitos visuais também devem ser traduzidos e redesenhados no mesmo estilo quando houver espaço; preserve nomes próprios. Não acrescente explicações, assinaturas, marcas ou novos elementos. ${batchContext ? `Contexto e glossário do capítulo: ${batchContext}` : ""}`);
+      await streamImage("/api/edit-page", form, (dataUrl, final) => {
+        updateItem(item.id, { dataUrl, edited: final, processState: final ? "done" : "processing", preview: !final });
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Não foi possível processar esta página.";
+      updateItem(item.id, { processState: "error", processError: message, preview: false });
+    }
+  }
+
+  async function processChapter(onlyFailed = false) {
+    if (!items.length || batchBusy) return;
+    stopRequested.current = false;
+    setBatchBusy(true);
+    const queue = items.filter((item) => onlyFailed ? item.processState === "error" : item.processState !== "done");
+    setStatus(`Automação iniciada para ${queue.length} página(s).`);
+    for (let index = 0; index < queue.length; index += 1) {
+      if (stopRequested.current) break;
+      const item = queue[index];
+      if (item) await processOne(item, items.findIndex((candidate) => candidate.id === item.id));
+    }
+    setBatchBusy(false);
+    setStatus(stopRequested.current ? "Automação pausada. O progresso foi mantido." : "Automação concluída. Revise as páginas no modo leitura.");
   }
 
   function move(id: string, dir: -1 | 1) {
@@ -216,6 +276,16 @@ function Index() {
         </section>
 
         <section className="mt-8">
+          <div className="automation-panel">
+            <div className="automation-copy"><span><Sparkles size={15}/> SUPER AUTOMAÇÃO</span><h2>Traduza o capítulo inteiro</h2><p>A IA limpa, reconstrói e redesenha cada página em português, uma por vez.</p></div>
+            <textarea aria-label="Contexto e glossário do capítulo" value={batchContext} onChange={(event) => setBatchContext(event.target.value)} placeholder="Contexto, nomes dos personagens e traduções que devem ser mantidas…" rows={3}/>
+            <div className="automation-actions">
+              {batchBusy ? <Button variant="destructive" onClick={() => { stopRequested.current = true; }}><CircleStop size={16}/> Pausar após esta página</Button> : <Button onClick={() => void processChapter()} disabled={!items.length}><Play size={16}/> Automatizar capítulo</Button>}
+              <Button variant="secondary" onClick={() => void processChapter(true)} disabled={batchBusy || !items.some(item => item.processState === "error")}><RefreshCw size={16}/> Tentar falhas</Button>
+              <Button variant="outline" onClick={() => setReaderOpen(true)} disabled={!items.length}><BookOpen size={16}/> Modo leitura</Button>
+            </div>
+            {batchBusy && <div className="automation-progress" role="status"><div style={{ width: `${Math.max(4, batchCurrent / items.length * 100)}%` }}/><span>Processando página {batchCurrent} de {items.length}</span></div>}
+          </div>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-lg font-semibold text-foreground">
               Galeria{" "}
@@ -279,6 +349,8 @@ function Index() {
                         editada
                       </span>
                     )}
+                    {item.processState && <span className={`process-badge process-${item.processState}`}>{item.processState === "waiting" ? "na fila" : item.processState === "processing" ? "traduzindo" : item.processState === "done" ? "pronta" : "revisar"}</span>}
+                    {item.preview && <div className="preview-label">IA desenhando…</div>}
                     <span className="absolute left-2 top-2 rounded-md bg-primary px-2 py-0.5 text-xs font-bold text-primary-foreground">
                       {idx + 1}
                     </span>
@@ -317,6 +389,7 @@ function Index() {
                       </Button>
                     </div>
                   </div>
+                  {item.processError && <p className="process-error" title={item.processError}>{item.processError}</p>}
                 </li>
               ))}
             </ul>
@@ -337,6 +410,7 @@ function Index() {
           }}
         />
       )}
+      {readerOpen && <ReaderMode items={items} onClose={() => setReaderOpen(false)} onEdit={(id) => { setReaderOpen(false); setEditingId(id); }}/>} 
     </main>
   );
 }
