@@ -24,6 +24,10 @@ async function loadData(name: string, data: string) {
   const face = new FontFace(name, `url(${data})`);
   await face.load(); document.fonts.add(face);
 }
+export async function loadCloudFont(font: { name: string; data: string }) {
+  await loadData(font.name, font.data);
+  return font.name;
+}
 export async function installGoogleFont(name: string) { await loadGoogle(name); store({ name, source: 'google' }); }
 export async function installFontFile(file: File) {
   const name = file.name.replace(/\.(ttf|otf|woff2?)$/i, '').replace(/[-_]+/g, ' ').trim();
