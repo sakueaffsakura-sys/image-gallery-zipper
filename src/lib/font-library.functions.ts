@@ -6,7 +6,7 @@ export type CloudFont = {
   source: "google" | "upload";
   mimeType: string;
   data: string;
-  detectedFont?: string;
+  detectedFont?: string | undefined;
 };
 
 const fontName = z.string().trim().min(1).max(100).regex(/^[\p{L}\p{N} ._+-]+$/u);
