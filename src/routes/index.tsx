@@ -397,6 +397,7 @@ function Index() {
         </section>
       </div>
 
+      {readerOpen && <ReaderMode items={items} onClose={() => !editingId && setReaderOpen(false)} onEdit={(id) => setEditingId(id)}/>}
       {editing && (
         <ImageEditor
           key={editing.id}
@@ -418,7 +419,6 @@ function Index() {
           }}
         />
       )}
-      {readerOpen && <ReaderMode items={items} onClose={() => setReaderOpen(false)} onEdit={(id) => setEditingId(id)}/>}
     </main>
   );
 }
