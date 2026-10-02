@@ -331,6 +331,21 @@ function Index() {
           key={editing.id}
           src={editing.dataUrl ?? editing.url}
           initialContext={fullContext}
+          chapterItems={items}
+          activeId={editing.id}
+          onSelectPage={(id, dataUrl) => {
+            updateItem(editing.id, { dataUrl, edited: true });
+            setEditingId(id);
+          }}
+          automation={{
+            busy: batchBusy,
+            current: batchCurrent,
+            total: items.length,
+            hasErrors: stats.error > 0,
+            onStart: () => void processChapter(),
+            onPause: () => { stopRequested.current = true; },
+            onRetry: () => void processChapter("failed"),
+          }}
           page={{ index: items.findIndex((i) => i.id === editing.id), total: items.length }}
           onNavigate={(delta, dataUrl) => {
             const idx = items.findIndex((i) => i.id === editing.id);
