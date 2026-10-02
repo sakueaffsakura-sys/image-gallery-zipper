@@ -68,9 +68,11 @@ export async function letterPage(src: string, lines: ScriptLine[], font = "Comic
     const text = l.uppercase ? l.translation.toLocaleUpperCase("pt-BR") : l.translation;
     const weight = l.bold || l.kind === "grito" ? "700" : "700";
     const style = l.kind === "pensamento" ? "italic " : "";
-    const innerW = w * 0.92, innerH = h * 0.92;
-    let size = Math.min(innerH, 64), rows: string[] = [];
-    for (; size >= 8; size -= 1) {
+    // Letters may spread slightly beyond the erased box (the balloon is wider than its text).
+    const innerW = Math.min(w * 1.35, c.width * 0.9), innerH = Math.max(h * 1.1, c.width * 0.04);
+    const minSize = Math.max(11, Math.round(c.width * 0.02));
+    let size = Math.min(innerH, Math.round(c.width * 0.06)), rows: string[] = [];
+    for (; size >= minSize; size -= 1) {
       ctx.font = `${style}${weight} ${size}px "${font}", "Comic Sans MS", sans-serif`;
       rows = wrap(ctx, text, innerW);
       if (rows.length * size * 1.15 <= innerH && rows.every((r) => ctx.measureText(r).width <= innerW)) break;
