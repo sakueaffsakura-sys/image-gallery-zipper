@@ -1,8 +1,8 @@
 import { del, get, keys, set } from "idb-keyval";
 
 export type ProcessState = "waiting" | "processing" | "done" | "error";
-export type Item = { id: string; url: string; dataUrl?: string; edited?: boolean; processState?: ProcessState; processError?: string | undefined; preview?: boolean };
-export type Project = { id: string; name: string; work: string; context: string; items: Item[]; updatedAt: number };
+export type Item = { id: string; url: string; dataUrl?: string; edited?: boolean; processState?: ProcessState | undefined; processError?: string | undefined; preview?: boolean; original?: string | undefined };
+export type Project = { id: string; name: string; work: string; context: string; items: Item[]; updatedAt: number; font?: string };
 export type GlossaryEntry = { original: string; translation: string };
 
 const P = "project:";

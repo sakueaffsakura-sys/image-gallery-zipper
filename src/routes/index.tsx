@@ -3,13 +3,14 @@ import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { buildZip } from "@/lib/zip.functions";
 import { Button } from "@/components/ui/button";
-import { ArrowDownAZ, BookOpen, CheckCircle2, CircleStop, FileArchive, FileText, FolderOpen, Images, Keyboard, Link2, Pencil, Play, Plus, RefreshCw, Sparkles, Trash2, TriangleAlert, Upload, X } from "lucide-react";
+import { ArrowDownAZ, BookOpen, CopyPlus, RotateCcw, Search, CheckCircle2, CircleStop, FileArchive, FileText, FolderOpen, Images, Keyboard, Link2, Pencil, Play, Plus, RefreshCw, Sparkles, Trash2, TriangleAlert, Upload, X } from "lucide-react";
 import { ImageEditor } from "@/components/ImageEditor";
 import { ReaderMode } from "@/components/ReaderMode";
 import { fetchImageData } from "@/lib/image.functions";
 import { analyzeChapter, type ScriptLine } from "@/lib/translate.functions";
 import { letterPage } from "@/lib/lettering";
 import { restoreArtworkRegions } from "@/lib/selective-restoration";
+import { comicFonts } from "@/lib/comic-fonts";
 import { deleteProject, getGlossary, glossaryText, listProjects, newProject, saveGlossary, saveProject, type GlossaryEntry, type Item, type Project } from "@/lib/projects";
 
 export const Route = createFileRoute("/")({
@@ -45,6 +46,7 @@ function Index() {
   const [filter, setFilter] = useState<"all" | "todo" | "done" | "error">("all");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [showKeys, setShowKeys] = useState(false);
+  const [search, setSearch] = useState("");
   const stopRequested = useRef(false);
   const zip = useServerFn(buildZip);
   const loadImage = useServerFn(fetchImageData);
@@ -117,6 +119,7 @@ function Index() {
   const scriptCache = useRef(new Map<string, ScriptLine[]>());
   const originals = useRef(new Map<string, string>());
   async function originalOf(item: Item) {
+    if (item.original) return item.original;
     const known = originals.current.get(item.id);
     if (known) return known;
     const src = await sourceDataUrl(item);
@@ -173,8 +176,8 @@ function Index() {
             setStatus(phase + "…");
           })
         : original;
-      const dataUrl = await letterPage(restored, lines);
-      updateItem(item.id, { dataUrl, edited: true, processState: "done", preview: false });
+      const dataUrl = await letterPage(restored, lines, project?.font || "Comic Neue");
+      updateItem(item.id, { dataUrl, original, edited: true, processState: "done", preview: false });
     } catch (e) {
       updateItem(item.id, { processState: "error", processError: e instanceof Error ? e.message : "Não foi possível processar esta página.", preview: false });
     }
@@ -209,6 +212,13 @@ function Index() {
     if (!dragId || dragId === targetId) return;
     setItems((prev) => { const a = prev.findIndex((i) => i.id === dragId), b = prev.findIndex((i) => i.id === targetId); if (a < 0 || b < 0) return prev; const c = [...prev]; const [it] = c.splice(a, 1); if (it) c.splice(b, 0, it); return c; });
     setDragId(null);
+  }
+  function revertPage(id: string) {
+    const it = items.find((i) => i.id === id);
+    if (!it?.original) return;
+    scriptCache.current.delete(id);
+    updateItem(id, { dataUrl: it.original, original: undefined, edited: false, processState: undefined, processError: undefined });
+    setStatus("Página voltou ao original.");
   }
   const toggle = (id: string) => setSelected((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   function removeSelected() { setItems((p) => p.filter((i) => !selected.has(i.id))); setSelected(new Set()); }
@@ -254,6 +264,11 @@ function Index() {
   }
 
   function createProject() { const p = newProject(`Capítulo ${projects.length + 1}`); p.work = project?.work ?? ""; setProjects((l) => [p, ...l]); setProject(p); setSelected(new Set()); }
+  function duplicateProject() {
+    if (!project) return;
+    const p: Project = { ...structuredClone(project), id: crypto.randomUUID(), name: `${project.name} (cópia)`, updatedAt: Date.now() };
+    setProjects((l) => [p, ...l]); setProject(p); setSelected(new Set());
+  }
   async function removeProject(id: string) {
     if (!confirm("Excluir este projeto e todas as páginas dele?")) return;
     await deleteProject(id);
@@ -272,17 +287,25 @@ function Index() {
       <aside className="dash-side">
         <div className="dash-brand"><span>ZIPSHOT</span><em>STUDIO</em></div>
         <Button className="w-full" onClick={createProject}><Plus size={16}/> Novo capítulo</Button>
-        <p className="dash-label">Projetos salvos</p>
-        <ul className="dash-projects">
-          {projects.map((p) => (
-            <li key={p.id} className={p.id === project.id ? "active" : ""}>
-              <button onClick={() => { setProject(p); setSelected(new Set()); }}>
-                <FolderOpen size={14}/><span><strong>{p.name || "Sem nome"}</strong><small>{p.work || "Sem obra"} · {p.items.length} pág.</small></span>
-              </button>
-              <button aria-label="Excluir projeto" className="dash-del" onClick={() => void removeProject(p.id)}><Trash2 size={13}/></button>
-            </li>
+        <Button variant="ghost" className="w-full" onClick={duplicateProject}><CopyPlus size={16}/> Duplicar capítulo</Button>
+        <label className="dash-search"><Search size={14}/><input aria-label="Buscar capítulos" placeholder="Buscar obra ou capítulo…" value={search} onChange={(e) => setSearch(e.target.value)}/></label>
+        <div className="dash-projects">
+          {Object.entries(projects.filter((p) => `${p.name} ${p.work}`.toLowerCase().includes(search.toLowerCase())).reduce<Record<string, Project[]>>((g, p) => { (g[p.work || "Sem obra"] ??= []).push(p); return g; }, {})).map(([work, list]) => (
+            <div key={work} className="dash-group">
+              <p className="dash-label">{work} <span>{list.length}</span></p>
+              <ul>
+                {list.map((p) => (
+                  <li key={p.id} className={p.id === project.id ? "active" : ""}>
+                    <button onClick={() => { setProject(p); setSelected(new Set()); }}>
+                      <FolderOpen size={14}/><span><strong>{p.name || "Sem nome"}</strong><small>{p.items.length} pág. · {p.items.length ? Math.round((p.items.filter((i) => i.processState === "done" || i.edited).length / p.items.length) * 100) : 0}% · {new Date(p.updatedAt).toLocaleDateString("pt-BR")}</small></span>
+                    </button>
+                    <button aria-label="Excluir projeto" className="dash-del" onClick={() => void removeProject(p.id)}><Trash2 size={13}/></button>
+                  </li>
+                ))}
+              </ul>
+            </div>
           ))}
-        </ul>
+        </div>
         <button className="dash-keys" onClick={() => setShowKeys(true)}><Keyboard size={14}/> Atalhos do editor</button>
       </aside>
 
@@ -323,6 +346,9 @@ function Index() {
           <section className="dash-card dash-auto">
             <h2><Sparkles size={16}/> Super automação</h2>
             <textarea aria-label="Contexto do capítulo" value={project.context} onChange={(e) => setProject({ ...project, context: e.target.value })} rows={3} placeholder="Contexto da cena, personalidade dos personagens, tom…"/>
+            <label className="dash-font">Fonte da tradução
+              <select aria-label="Fonte da tradução automática" value={project.font || "Comic Neue"} style={{ fontFamily: project.font || "Comic Neue" }} onChange={(e) => setProject({ ...project, font: e.target.value })}>{comicFonts.map((f) => <option key={f} value={f}>{f}</option>)}</select>
+            </label>
             <div className="dash-row">
               {batchBusy ? <Button variant="destructive" onClick={() => { stopRequested.current = true; }}><CircleStop size={16}/> Pausar</Button> : <Button onClick={() => void processChapter()} disabled={!items.length}><Play size={16}/> Traduzir capítulo</Button>}
               <Button variant="secondary" onClick={() => void processChapter("selected")} disabled={batchBusy || !selected.size}>Só selecionadas ({selected.size})</Button>
@@ -375,6 +401,7 @@ function Index() {
                   <div className="dash-page-bar">
                     <button aria-label="Mover para trás" onClick={() => move(item.id, -1)}>←</button>
                     <button aria-label="Mover para frente" onClick={() => move(item.id, 1)}>→</button>
+                    {item.original && <button aria-label="Voltar ao original" title="Voltar ao original" onClick={() => revertPage(item.id)}><RotateCcw size={12}/></button>}
                     <button aria-label="Remover página" onClick={() => setItems((p) => p.filter((i) => i.id !== item.id))}><Trash2 size={12}/></button>
                   </div>
                   {item.processError && <p className="process-error" title={item.processError}>{item.processError}</p>}
@@ -387,7 +414,7 @@ function Index() {
 
       {showKeys && <div className="dash-modal" role="dialog" aria-label="Atalhos" onClick={() => setShowKeys(false)}><div onClick={(e) => e.stopPropagation()}>
         <h2>Atalhos do editor</h2>
-        <dl>{[["V", "Mover objetos"], ["R", "Selecionar região"], ["B", "Pincel"], ["I", "Conta-gotas"], ["T", "Texto"], ["L", "Balão"], ["Ctrl+Z / Ctrl+Y", "Desfazer / refazer"], ["Ctrl+D", "Duplicar objeto"], ["Delete", "Excluir objeto"], ["Setas", "Mover objeto (Shift = 10px)"], ["+ / −", "Zoom"], ["PageUp / PageDown", "Página anterior / próxima"], ["Ctrl+S", "Salvar"], ["Esc", "Fechar"]].map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+        <dl>{[["V", "Mover objetos"], ["R", "Selecionar região"], ["B", "Pincel"], ["I", "Conta-gotas"], ["T", "Texto"], ["L", "Balão"], ["Ctrl+Z / Ctrl+Y", "Desfazer / refazer"], ["Ctrl+D", "Duplicar objeto"], ["Delete", "Excluir objeto"], ["F", "Preencher região com a cor"], ["Setas", "Mover objeto (Shift = 10px)"], ["+ / −", "Zoom"], ["PageUp / PageDown", "Página anterior / próxima"], ["Ctrl+S", "Salvar"], ["Esc", "Fechar"]].map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
         <Button onClick={() => setShowKeys(false)}>Entendi</Button>
       </div></div>}
 

@@ -99,12 +99,14 @@ export async function letterPage(src: string, lines: ScriptLine[], font = "Comic
     rows = wrap(ctx, text, innerW);
     ctx.fillStyle = l.color.startsWith("#") ? l.color : `#${l.color}`;
     ctx.save();
+    const outline = l.needsArtworkRestore;
+    if (outline) { ctx.strokeStyle = l.bg.startsWith("#") ? l.bg : `#${l.bg}`; ctx.lineWidth = Math.max(2, size * 0.16); ctx.lineJoin = "round"; }
     const centerX = safeX + safeW / 2, centerY = safeY + safeH / 2;
     ctx.translate(centerX, centerY); ctx.rotate((l.angle * Math.PI) / 180);
     ctx.textAlign = l.align; ctx.textBaseline = "middle";
     const textX = l.align === "left" ? -innerW / 2 : l.align === "right" ? innerW / 2 : 0;
     const lh = size * 1.15, top = -((rows.length - 1) * lh) / 2;
-    rows.forEach((r, i) => ctx.fillText(r, textX, top + i * lh, innerW));
+    rows.forEach((r, i) => { if (outline) ctx.strokeText(r, textX, top + i * lh, innerW); ctx.fillText(r, textX, top + i * lh, innerW); });
     ctx.restore();
   }
   return c.toDataURL("image/png");
