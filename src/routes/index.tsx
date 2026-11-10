@@ -140,25 +140,27 @@ function Index() {
     return src;
   }
 
-  async function analyzeAll(ids: Set<string>) {
-    if (items.every((i) => !ids.has(i.id) || scriptCache.current.has(i.id))) return;
+  async function analyzeAll(ids: Set<string>, onReady: (ready: Item[]) => Promise<void>) {
+    if (items.every((i) => !ids.has(i.id) || scriptCache.current.has(i.id))) { await onReady(items.filter((i) => ids.has(i.id))); return; }
+    const read = async (images: string[], startPage: number) => { try { return await runAnalyzeChapter({ data: { images, startPage, context: fullContext, previous } }); } catch { await new Promise((ok) => setTimeout(ok, 3000)); return runAnalyzeChapter({ data: { images, startPage, context: fullContext, previous } }); } };
     let previous = "";
     let start = 0;
     while (start < items.length) {
       if (stopRequested.current) return;
       const pair = items.slice(start, start + 2);
+      if (pair.every((it) => scriptCache.current.has(it.id))) { await onReady(pair.filter((it) => ids.has(it.id))); start += pair.length; continue; }
       const pairLabel = pair.length === 1 ? `página ${start + 1}` : `páginas ${start + 1}–${start + 2}`;
       let msg = `Analisando 2 por vez: ${pairLabel} de ${items.length}`;
       setStatus(msg + "…"); setBatchPhase(msg);
       let window = pair;
       let images = await Promise.all(window.map(async (i) => shrink(await originalOf(i))));
-      let res = await runAnalyzeChapter({ data: { images, startPage: start + 1, context: fullContext, previous } });
+      let res = await read(images, start + 1);
       if (res.trailingCut && items[start + 2]) {
         window = items.slice(start, start + 3);
         msg = `Fala cortada detectada: analisando páginas ${start + 1}–${start + 3} juntas`;
         setStatus(msg + "…"); setBatchPhase(msg);
         images = await Promise.all(window.map(async (i) => shrink(await originalOf(i))));
-        res = await runAnalyzeChapter({ data: { images, startPage: start + 1, context: fullContext, previous } });
+        res = await read(images, start + 1);
       }
       for (const pg of res.pages) {
         const index = pg.page - 1;
@@ -169,6 +171,7 @@ function Index() {
       const advance = window.length === 3 ? 2 : window.length;
       for (const it of window.slice(0, advance)) if (!scriptCache.current.has(it.id)) scriptCache.current.set(it.id, []);
       previous = res.summary.slice(0, 5000);
+      await onReady(window.slice(0, advance).filter((it) => ids.has(it.id)));
       start += Math.max(1, advance);
     }
   }
@@ -202,17 +205,17 @@ function Index() {
     setBatchBusy(true);
     const queue = items.filter((i) => mode === "failed" ? i.processState === "error" : mode === "selected" ? selected.has(i.id) : i.processState !== "done");
     try {
-      await analyzeAll(new Set(queue.map((i) => i.id)));
+      await analyzeAll(new Set(queue.map((i) => i.id)), async (ready) => {
+        for (const item of ready) {
+          if (stopRequested.current) return;
+          await processOne(item, items.findIndex((c) => c.id === item.id));
+        }
+        setBatchPhase("");
+      });
     } catch (e) {
       setBatchPhase(""); setBatchBusy(false);
-      setStatus(`A leitura do capítulo falhou: ${e instanceof Error ? e.message : "erro"}. Nenhuma página foi alterada.`);
+      setStatus(`A leitura parou: ${e instanceof Error ? e.message : "erro"}. As páginas já traduzidas foram mantidas; clique em Traduzir capítulo para continuar.`);
       return;
-    }
-    setBatchPhase("");
-    setStatus(`Aplicando tradução em ${queue.length} página(s)…`);
-    for (const item of queue) {
-      if (stopRequested.current) break;
-      await processOne(item, items.findIndex((c) => c.id === item.id));
     }
     setBatchBusy(false);
     setStatus(stopRequested.current ? "Automação pausada. O progresso foi mantido." : "Automação concluída. Revise as páginas no modo leitura.");
