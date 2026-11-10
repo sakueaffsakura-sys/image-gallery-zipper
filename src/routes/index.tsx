@@ -123,10 +123,10 @@ function Index() {
 
   async function shrink(dataUrl: string) {
     const img = new Image(); img.src = dataUrl; await img.decode();
-    const scale = Math.min(1, 900 / img.width, 2400 / img.height);
+    const scale = Math.min(1, 1600 / img.width, 4000 / img.height);
     const c = document.createElement("canvas"); c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
     c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
-    return c.toDataURL("image/jpeg", 0.75);
+    return c.toDataURL("image/jpeg", 0.92);
   }
 
   const scriptCache = useRef(new Map<string, ScriptLine[]>());
