@@ -126,7 +126,7 @@ function Index() {
     const scale = Math.min(1, 1600 / img.width, 4000 / img.height);
     const c = document.createElement("canvas"); c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
     c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
-    return c.toDataURL("image/jpeg", 0.92);
+    return c.toDataURL("image/jpeg", 0.85);
   }
 
   const scriptCache = useRef(new Map<string, ScriptLine[]>());
@@ -142,13 +142,21 @@ function Index() {
 
   async function analyzeAll(ids: Set<string>, onReady: (ready: Item[]) => Promise<void>) {
     if (items.every((i) => !ids.has(i.id) || scriptCache.current.has(i.id))) { await onReady(items.filter((i) => ids.has(i.id))); return; }
-    const read = async (images: string[], startPage: number) => { try { return await runAnalyzeChapter({ data: { images, startPage, context: fullContext, previous } }); } catch { await new Promise((ok) => setTimeout(ok, 3000)); return runAnalyzeChapter({ data: { images, startPage, context: fullContext, previous } }); } };
+    const read = async (images: string[], startPage: number) => {
+      for (let attempt = 0; ; attempt++) {
+        try { return await runAnalyzeChapter({ data: { images, startPage, context: fullContext, previous } }); }
+        catch (e) { if (attempt >= 3 || stopRequested.current || (e instanceof Error && e.message.startsWith("SEM_CREDITOS"))) throw e; await new Promise((ok) => setTimeout(ok, 2000 * 2 ** attempt)); }
+      }
+    };
     let previous = "";
     let start = 0;
+    // Lettering runs in the background while the next window is being read.
+    let chain = Promise.resolve();
+    const queueReady = (ready: Item[]) => { chain = chain.then(() => onReady(ready)); };
     while (start < items.length) {
-      if (stopRequested.current) return;
+      if (stopRequested.current) { await chain; return; }
       const pair = items.slice(start, start + 2);
-      if (pair.every((it) => scriptCache.current.has(it.id))) { await onReady(pair.filter((it) => ids.has(it.id))); start += pair.length; continue; }
+      if (pair.every((it) => scriptCache.current.has(it.id))) { queueReady(pair.filter((it) => ids.has(it.id))); start += pair.length; continue; }
       const pairLabel = pair.length === 1 ? `página ${start + 1}` : `páginas ${start + 1}–${start + 2}`;
       let msg = `Analisando 2 por vez: ${pairLabel} de ${items.length}`;
       setStatus(msg + "…"); setBatchPhase(msg);
@@ -171,9 +179,10 @@ function Index() {
       const advance = window.length === 3 ? 2 : window.length;
       for (const it of window.slice(0, advance)) if (!scriptCache.current.has(it.id)) scriptCache.current.set(it.id, []);
       previous = res.summary.slice(0, 5000);
-      await onReady(window.slice(0, advance).filter((it) => ids.has(it.id)));
+      queueReady(window.slice(0, advance).filter((it) => ids.has(it.id)));
       start += Math.max(1, advance);
     }
+    await chain;
   }
 
   async function processOne(item: Item, position: number) {
@@ -214,7 +223,7 @@ function Index() {
       });
     } catch (e) {
       setBatchPhase(""); setBatchBusy(false);
-      setStatus(`A leitura parou: ${e instanceof Error ? e.message : "erro"}. As páginas já traduzidas foram mantidas; clique em Traduzir capítulo para continuar.`);
+      setStatus(`A leitura parou: ${e instanceof Error ? e.message.replace(/^SEM_CREDITOS: /, "") : "erro"} As páginas já traduzidas foram mantidas; clique em Traduzir capítulo para continuar.`);
       return;
     }
     setBatchBusy(false);
