@@ -1,6 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { importFromApi } from "@/lib/api-import.functions";
+import { extractImages } from "@/lib/api-import";
 import { buildZip } from "@/lib/zip.functions";
 import { Button } from "@/components/ui/button";
 import { ArrowDownAZ, BookOpen, CopyPlus, RotateCcw, Search, CheckCircle2, CircleStop, FileArchive, FileText, FolderOpen, Images, Keyboard, Link2, Pencil, Play, Plus, RefreshCw, Sparkles, Trash2, TriangleAlert, Upload, X } from "lucide-react";
@@ -85,8 +87,19 @@ function Index() {
   };
   const visible = items.filter((i) => filter === "all" ? true : filter === "done" ? i.processState === "done" || i.edited : filter === "error" ? i.processState === "error" : !i.edited && i.processState !== "done");
 
-  function add() {
-    const list = onlyImages ? parsed.filter((u) => IMG_RE.test(u)) : parsed;
+  const fromApi = useServerFn(importFromApi);
+  async function add() {
+    let list = onlyImages ? parsed.filter((u) => IMG_RE.test(u)) : parsed;
+    let title = "";
+    const text = raw.trim();
+    try {
+      if (text.startsWith("{") || text.startsWith("[")) { const r = extractImages(JSON.parse(text)); list = r.urls; title = r.title; }
+      else {
+        const apis = parsed.filter((u) => !IMG_RE.test(u));
+        for (const u of apis) { setStatus("Lendo API…"); const r = await fromApi({ data: { url: u } }); list = [...list, ...r.urls]; title ||= r.title; }
+      }
+    } catch (e) { setStatus(`Não foi possível ler a API: ${e instanceof Error ? e.message : "erro"}`); return; }
+    if (title && project && /^Capítulo \d+$/.test(project.name)) setProject({ ...project, name: title });
     const existing = new Set(items.map((i) => i.url));
     const next = list.filter((u) => !existing.has(u)).map((u) => ({ id: uid(), url: u }));
     setItems((prev) => [...prev, ...next]);
@@ -335,9 +348,9 @@ function Index() {
         <div className="dash-grid">
           <section className="dash-card">
             <h2><Link2 size={16}/> Importar páginas</h2>
-            <textarea value={raw} onChange={(e) => setRaw(e.target.value)} rows={3} placeholder="Cole aqui os links das imagens…"/>
+            <textarea value={raw} onChange={(e) => setRaw(e.target.value)} rows={3} placeholder="Cole links de imagens, um link de API JSON ou o próprio JSON…"/>
             <div className="dash-row">
-              <Button onClick={add} disabled={!parsed.length}><Plus size={16}/> Adicionar {parsed.length ? `(${parsed.length})` : ""}</Button>
+              <Button onClick={() => void add()} disabled={!parsed.length && !/^[[{]/.test(raw.trim())}><Plus size={16}/> Adicionar {parsed.length ? `(${parsed.length})` : ""}</Button>
               <label className="dash-file"><Upload size={16}/> Do computador<input type="file" accept="image/*" multiple className="hidden" onChange={(e) => { void addFiles(e.target.files); e.target.value = ""; }}/></label>
               <label className="dash-check"><input type="checkbox" checked={onlyImages} onChange={(e) => setOnlyImages(e.target.checked)}/> Só imagens</label>
             </div>
