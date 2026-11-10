@@ -388,7 +388,7 @@ function Index() {
             </div>
           </div>
           {status && <p className="dash-status">{status}</p>}
-          {visible.length === 0 ? <div className="dash-empty">{items.length ? "Nada neste filtro." : "Adicione páginas por link ou do computador para começar."}</div> : (
+          {visible.length === 0 ? <div className="dash-empty">{items.length ? "Nada neste filtro." : <><strong>Nenhuma página ainda</strong><span>Cole links ou envie imagens do computador para começar.</span></>}</div> : (
             <ul className="dash-pages">
               {visible.map((item) => { const idx = items.indexOf(item); return (
                 <li key={item.id} draggable onDragStart={() => setDragId(item.id)} onDragOver={(e) => e.preventDefault()} onDrop={() => dropOn(item.id)} className={`${dragId === item.id ? "drag" : ""} ${selected.has(item.id) ? "sel" : ""}`}>
