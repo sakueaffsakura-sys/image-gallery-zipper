@@ -18,3 +18,4 @@
 - Automation classifies lettering backgrounds and sends only complex artwork crops to image restoration, then composites only the text core before client-side lettering, because flat balloons need no generative redraw and neighboring art must remain unchanged.
 
 - "Sign in with ChatGPT" stays behind `CHATGPT_LOGIN_AVAILABLE` in src/lib/ai-provider.ts until OpenAI grants this app access; no fake login.
+- Text AI uses the user's OPENAI_API_KEY (model OPENAI_MODEL, default gpt-5) when set, else gateway openai/gpt-6-astra; see src/lib/ai-text.server.ts. Image restoration stays on the gateway.

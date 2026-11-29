@@ -1,10 +1,15 @@
 import { useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { useServerFn } from "@tanstack/react-start";
+import { getAiAccount } from "@/lib/translate.functions";
 import { CHATGPT_LOGIN_AVAILABLE, NOTIFY_KEY } from "@/lib/ai-provider";
 
 export function AiAccountDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
   const [notify, setNotify] = useState(false);
+  const fetchAcc = useServerFn(getAiAccount);
+  const [own, setOwn] = useState(false);
+  useEffect(() => { if (open) void fetchAcc().then((r) => setOwn(r.ownOpenAI)).catch(() => {}); }, [open, fetchAcc]);
   useEffect(() => { setNotify(localStorage.getItem(NOTIFY_KEY) === "1"); }, []);
   const toggle = () => { const v = !notify; setNotify(v); localStorage.setItem(NOTIFY_KEY, v ? "1" : "0"); };
   return (
@@ -15,8 +20,12 @@ export function AiAccountDialog({ open, onOpenChange }: { open: boolean; onOpenC
           <DialogDescription>Escolha de onde vêm os créditos usados na tradução e na automação.</DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
-          <div className="rounded-lg border border-primary/60 bg-primary/10 p-3">
-            <div className="flex items-center justify-between gap-2"><strong>Créditos do site</strong><span className="rounded bg-primary px-2 py-0.5 text-xs text-primary-foreground">Em uso</span></div>
+          <div className={`rounded-lg border p-3 ${own ? "border-primary/60 bg-primary/10" : "border-border"}`}>
+            <div className="flex items-center justify-between gap-2"><strong>Sua chave OpenAI</strong><span className={`rounded px-2 py-0.5 text-xs ${own ? "bg-primary text-primary-foreground" : "bg-muted"}`}>{own ? "Em uso" : "Não configurada"}</span></div>
+            <p className="mt-1 text-sm text-muted-foreground">Leitura e tradução usam sua conta OpenAI (cobrança pelo uso, separada do Plus). Restauração de arte continua com os créditos do site.</p>
+          </div>
+          <div className={`rounded-lg border p-3 ${!own ? "border-primary/60 bg-primary/10" : "border-border"}`}>
+            <div className="flex items-center justify-between gap-2"><strong>Créditos do site</strong>{!own && <span className="rounded bg-primary px-2 py-0.5 text-xs text-primary-foreground">Em uso</span>}</div>
             <p className="mt-1 text-sm text-muted-foreground">Se os créditos acabarem, a automação para e avisa. Tudo que já foi traduzido fica salvo.</p>
           </div>
           <div className="rounded-lg border border-border p-3 opacity-90">
