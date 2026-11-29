@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { ArrowDownAZ, BookOpen, CopyPlus, RotateCcw, Search, CheckCircle2, CircleStop, FileArchive, FileText, FolderOpen, Images, Keyboard, Link2, Pencil, Play, Plus, RefreshCw, Sparkles, Trash2, TriangleAlert, Upload, X } from "lucide-react";
 import { ImageEditor } from "@/components/ImageEditor";
 import { ReaderMode } from "@/components/ReaderMode";
+import { AiAccountDialog } from "@/components/AiAccountDialog";
 import { fetchImageData } from "@/lib/image.functions";
 import { analyzeChapter, type ScriptLine } from "@/lib/translate.functions";
 import { letterPage } from "@/lib/lettering";
@@ -304,6 +305,7 @@ function Index() {
   }
   function setGloss(list: GlossaryEntry[]) { setGlossary(list); if (project?.work) void saveGlossary(project.work, list); }
 
+  const [aiOpen, setAiOpen] = useState(false);
   const pct = items.length ? Math.round(((stats.done + stats.edited) / 2 / items.length) * 100) : 0;
   if (!project) return <main className="dash-loading">Carregando projetos…</main>;
 
@@ -313,6 +315,8 @@ function Index() {
         <div className="dash-brand"><span>ZIPSHOT</span><em>STUDIO</em></div>
         <Button className="w-full" onClick={createProject}><Plus size={16}/> Novo capítulo</Button>
         <Button variant="ghost" className="w-full" onClick={duplicateProject}><CopyPlus size={16}/> Duplicar capítulo</Button>
+        <Button variant="ghost" className="w-full" onClick={() => setAiOpen(true)}><Sparkles size={16}/> Conta de IA</Button>
+        <AiAccountDialog open={aiOpen} onOpenChange={setAiOpen}/>
         <label className="dash-search"><Search size={14}/><input aria-label="Buscar capítulos" placeholder="Buscar obra ou capítulo…" value={search} onChange={(e) => setSearch(e.target.value)}/></label>
         <div className="dash-projects">
           {Object.entries(projects.filter((p) => `${p.name} ${p.work}`.toLowerCase().includes(search.toLowerCase())).reduce<Record<string, Project[]>>((g, p) => { (g[p.work || "Sem obra"] ??= []).push(p); return g; }, {})).map(([work, list]) => (
@@ -412,7 +416,7 @@ function Index() {
               <Button variant="ghost" size="sm" onClick={removeSelected} disabled={!selected.size}><Trash2 size={14}/> Remover</Button>
             </div>
           </div>
-          {status && <p className="dash-status">{status}</p>}
+          {status && <p className="dash-status">{status}{status.includes("créditos de IA acabaram") && <> <Button variant="link" size="sm" onClick={() => setAiOpen(true)}>Ver conta de IA</Button></>}</p>}
           {visible.length === 0 ? <div className="dash-empty">{items.length ? "Nada neste filtro." : <><strong>Nenhuma página ainda</strong><span>Cole links ou envie imagens do computador para começar.</span></>}</div> : (
             <ul className="dash-pages">
               {visible.map((item) => { const idx = items.indexOf(item); return (

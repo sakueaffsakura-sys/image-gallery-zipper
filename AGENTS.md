@@ -16,3 +16,5 @@
 - AI-matched Google Fonts are cached as font data in the locked `font_library` table and loaded through server functions, because identified fonts must be reusable across browsers without exposing database writes.
 
 - Automation classifies lettering backgrounds and sends only complex artwork crops to image restoration, then composites only the text core before client-side lettering, because flat balloons need no generative redraw and neighboring art must remain unchanged.
+
+- "Sign in with ChatGPT" stays behind `CHATGPT_LOGIN_AVAILABLE` in src/lib/ai-provider.ts until OpenAI grants this app access; no fake login.
