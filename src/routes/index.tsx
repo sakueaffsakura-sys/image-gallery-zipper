@@ -3,7 +3,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { importFromApi } from "@/lib/api-import.functions";
 import { extractImages } from "@/lib/api-import";
-import { buildZip } from "@/lib/zip.functions";
+import { zipSync, type Zippable } from "fflate";
 import { Button } from "@/components/ui/button";
 import { ArrowDownAZ, BookOpen, CopyPlus, RotateCcw, Search, CheckCircle2, CircleStop, FileArchive, FileText, FolderOpen, Images, Keyboard, Link2, Pencil, Play, Plus, RefreshCw, Sparkles, Trash2, TriangleAlert, Upload, X } from "lucide-react";
 import { ImageEditor } from "@/components/ImageEditor";
@@ -51,7 +51,6 @@ function Index() {
   const [showKeys, setShowKeys] = useState(false);
   const [search, setSearch] = useState("");
   const stopRequested = useRef(false);
-  const zip = useServerFn(buildZip);
   const loadImage = useServerFn(fetchImageData);
   const runAnalyzeChapter = useServerFn(analyzeChapter);
   const [batchPhase, setBatchPhase] = useState("");
@@ -253,14 +252,39 @@ function Index() {
   const fileBase = (project?.name || "capitulo").replace(/[^\p{L}\p{N}\- ]/gu, "").trim().replace(/\s+/g, "-") || "capitulo";
   function saveBlob(blob: Blob, name: string) { const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
 
+  /** Runs fn over items with limited parallelism, keeping result order. */
+  async function pool<T, R>(list: T[], limit: number, fn: (x: T, i: number) => Promise<R>) {
+    const out: R[] = new Array(list.length);
+    let next = 0;
+    await Promise.all(Array.from({ length: Math.min(limit, list.length) }, async () => {
+      while (next < list.length) { const i = next++; out[i] = await fn(list[i]!, i); }
+    }));
+    return out;
+  }
+
   async function exportArchive(ext: "zip" | "cbz") {
     if (!items.length) return;
-    setBusy(ext); setStatus("Compactando…");
+    setBusy(ext);
     try {
-      const res = await zip({ data: { items: items.map((i) => ({ url: i.url, dataUrl: i.dataUrl })) } });
-      if (!res.base64) return setStatus("Nenhuma imagem pôde ser baixada.");
-      saveBlob(new Blob([Uint8Array.from(atob(res.base64), (c) => c.charCodeAt(0))], { type: "application/zip" }), `${fileBase}.${ext}`);
-      setStatus(`${ext.toUpperCase()} pronto com ${res.count} página(s)${res.failed.length ? ` · ${res.failed.length} falharam` : ""}.`);
+      let done = 0;
+      const failed: number[] = [];
+      const files: Zippable = {};
+      const pad = Math.max(3, String(items.length).length);
+      await pool(items, 4, async (item, i) => {
+        try {
+          const url = await sourceDataUrl(item);
+          const [head, b64 = ""] = url.split(",");
+          const type = head?.slice(5).split(";")[0] ?? "image/jpeg";
+          const e = type.includes("png") ? "png" : type.includes("webp") ? "webp" : type.includes("gif") ? "gif" : type.includes("avif") ? "avif" : "jpg";
+          // Images are already compressed: store without deflate (much faster, same size).
+          files[`${String(i + 1).padStart(pad, "0")}.${e}`] = [Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), { level: 0 }];
+        } catch { failed.push(i + 1); }
+        setStatus(`Compactando: ${++done} de ${items.length}…`);
+      });
+      if (!Object.keys(files).length) return setStatus("Nenhuma imagem pôde ser baixada.");
+      const zipped = zipSync(files);
+      saveBlob(new Blob([zipped as BlobPart], { type: ext === "cbz" ? "application/vnd.comicbook+zip" : "application/zip" }), `${fileBase}.${ext}`);
+      setStatus(`${ext.toUpperCase()} pronto com ${Object.keys(files).length} página(s)${failed.length ? ` · falharam: ${failed.join(", ")}` : ""}.`);
     } catch { setStatus("Falha ao gerar o arquivo. Tente novamente."); }
     finally { setBusy(""); }
   }
@@ -271,20 +295,23 @@ function Index() {
     try {
       const { jsPDF } = await import("jspdf");
       let pdf: InstanceType<typeof jsPDF> | null = null;
+      const skipped: number[] = [];
       for (let i = 0; i < items.length; i++) {
         setStatus(`Montando PDF: página ${i + 1} de ${items.length}…`);
         const item = items[i]; if (!item) continue;
-        const url = await sourceDataUrl(item);
+        let url: string;
+        try { url = await sourceDataUrl(item); } catch { skipped.push(i + 1); continue; }
         const img = new Image(); img.src = url; await img.decode();
-        const c = document.createElement("canvas"); c.width = img.width; c.height = img.height; c.getContext("2d")?.drawImage(img, 0, 0);
+        const c = document.createElement("canvas"); c.width = img.width; c.height = img.height; const ctx = c.getContext("2d")!; ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height); ctx.drawImage(img, 0, 0);
         const jpg = c.toDataURL("image/jpeg", 0.9);
         const o = img.width > img.height ? "l" : "p";
         if (!pdf) pdf = new jsPDF({ orientation: o, unit: "px", format: [img.width, img.height], hotfixes: ["px_scaling"] });
         else pdf.addPage([img.width, img.height], o);
         pdf.addImage(jpg, "JPEG", 0, 0, img.width, img.height);
       }
-      if (pdf) saveBlob(pdf.output("blob"), `${fileBase}.pdf`);
-      setStatus("PDF pronto.");
+      if (!pdf) return setStatus("Nenhuma imagem pôde ser baixada.");
+      saveBlob(pdf.output("blob"), `${fileBase}.pdf`);
+      setStatus(`PDF pronto.${skipped.length ? ` Páginas que falharam: ${skipped.join(", ")}.` : ""}`);
     } catch { setStatus("Falha ao gerar o PDF."); }
     finally { setBusy(""); }
   }
@@ -306,7 +333,7 @@ function Index() {
   function setGloss(list: GlossaryEntry[]) { setGlossary(list); if (project?.work) void saveGlossary(project.work, list); }
 
   const [aiOpen, setAiOpen] = useState(false);
-  const pct = items.length ? Math.round(((stats.done + stats.edited) / 2 / items.length) * 100) : 0;
+  const pct = items.length ? Math.round((items.filter((i) => i.processState === "done" || i.edited).length / items.length) * 100) : 0;
   if (!project) return <main className="dash-loading">Carregando projetos…</main>;
 
   return (
