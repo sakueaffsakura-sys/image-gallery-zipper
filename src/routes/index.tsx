@@ -10,7 +10,9 @@ import { ImageEditor } from "@/components/ImageEditor";
 import { ReaderMode } from "@/components/ReaderMode";
 import { AiAccountDialog } from "@/components/AiAccountDialog";
 import { fetchImageData } from "@/lib/image.functions";
-import { analyzeChapter, type ScriptLine } from "@/lib/translate.functions";
+import { analyzeChapter, identifyFont, type ScriptLine } from "@/lib/translate.functions";
+import { ensureCloudFont, listCloudFonts } from "@/lib/font-library.functions";
+import { loadCloudFont } from "@/lib/font-library";
 import { letterPage } from "@/lib/lettering";
 import { restoreArtworkRegions } from "@/lib/selective-restoration";
 import { comicFonts } from "@/lib/comic-fonts";
@@ -54,6 +56,11 @@ function Index() {
   const stopRequested = useRef(false);
   const loadImage = useServerFn(fetchImageData);
   const runAnalyzeChapter = useServerFn(analyzeChapter);
+  const runIdentifyFont = useServerFn(identifyFont);
+  const runEnsureFont = useServerFn(ensureCloudFont);
+  const runListFonts = useServerFn(listCloudFonts);
+  const [libraryFonts, setLibraryFonts] = useState<string[]>([]);
+  const fontRef = useRef<string>("Comic Neue");
   const [batchPhase, setBatchPhase] = useState("");
 
   const items = project?.items ?? [];
@@ -67,6 +74,14 @@ function Index() {
       else { const p = newProject("Capítulo 1"); setProjects([p]); setProject(p); }
     });
   }, []);
+  // Fonts already saved in the shared library: load them so lettering and the picker can use them.
+  useEffect(() => {
+    runListFonts().then(async (list) => {
+      await Promise.allSettled(list.map((f) => loadCloudFont(f)));
+      setLibraryFonts(list.map((f) => f.name));
+    }).catch(() => {});
+  }, [runListFonts]);
+  useEffect(() => { fontRef.current = project?.font || "Comic Neue"; }, [project?.font]);
   // autosave
   useEffect(() => {
     if (!project) return;
@@ -186,6 +201,36 @@ function Index() {
     await chain;
   }
 
+  /** Crops the biggest speech balloon text, asks the AI which font it is, downloads a similar one to the library and selects it. */
+  async function autoDetectFont(item: Item, lines: ScriptLine[]) {
+    const line = [...lines].filter((l) => l.kind !== "grito" && l.original.trim()).sort((a, b) => b.box[2] * b.box[3] - a.box[2] * a.box[3])[0];
+    if (!line) return false;
+    const msg = "Identificando a fonte dos balões…";
+    setStatus(msg); setBatchPhase(msg);
+    try {
+      const img = new Image(); img.src = await originalOf(item); await img.decode();
+      const [x, y, w, h] = line.box.map((n) => n / 1000);
+      const pad = 0.15;
+      const sx = Math.max(0, (x! - w! * pad) * img.width), sy = Math.max(0, (y! - h! * pad) * img.height);
+      const sw = Math.min(img.width - sx, w! * (1 + 2 * pad) * img.width), sh = Math.min(img.height - sy, h! * (1 + 2 * pad) * img.height);
+      if (sw < 12 || sh < 12) return false;
+      const c = document.createElement("canvas"); c.width = Math.round(sw); c.height = Math.round(sh);
+      c.getContext("2d")!.drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
+      const match = await runIdentifyFont({ data: { imageDataUrl: c.toDataURL("image/png") } });
+      const candidates = [...new Set([...match.googleFonts, match.fontName])].slice(0, 8);
+      const font = await runEnsureFont({ data: { candidates, detectedFont: match.fontName } });
+      await loadCloudFont(font);
+      fontRef.current = font.name;
+      setLibraryFonts((l) => l.includes(font.name) ? l : [...l, font.name]);
+      setProject((p) => p ? { ...p, font: font.name, detectedFont: match.fontName } : p);
+      setStatus(`Fonte identificada: ${match.fontName} → usando ${font.name}.`);
+      return true;
+    } catch (e) {
+      setStatus(`Não consegui identificar a fonte (${e instanceof Error ? e.message : "erro"}). Seguindo com ${fontRef.current}.`);
+      return false;
+    }
+  }
+
   async function processOne(item: Item, position: number) {
     setBatchCurrent(position + 1);
     const lines = scriptCache.current.get(item.id);
@@ -202,7 +247,7 @@ function Index() {
             setStatus(phase + "…");
           })
         : original;
-      const dataUrl = await letterPage(restored, lines, project?.font || "Comic Neue");
+      const dataUrl = await letterPage(restored, lines, fontRef.current);
       updateItem(item.id, { dataUrl, original, edited: true, processState: "done", preview: false });
     } catch (e) {
       updateItem(item.id, { processState: "error", processError: e instanceof Error ? e.message : "Não foi possível processar esta página.", preview: false });
@@ -215,9 +260,11 @@ function Index() {
     setBatchBusy(true);
     const queue = items.filter((i) => mode === "failed" ? i.processState === "error" : mode === "selected" ? selected.has(i.id) : i.processState !== "done");
     try {
+      let fontChecked = project?.autoFont === false || !!project?.detectedFont;
       await analyzeAll(new Set(queue.map((i) => i.id)), async (ready) => {
         for (const item of ready) {
           if (stopRequested.current) return;
+          if (!fontChecked) { const l = scriptCache.current.get(item.id); if (l?.length) { fontChecked = true; await autoDetectFont(item, l); } }
           await processOne(item, items.findIndex((c) => c.id === item.id));
         }
         setBatchPhase("");
@@ -410,8 +457,13 @@ function Index() {
             <h2><Sparkles size={16}/> Super automação</h2>
             <textarea aria-label="Contexto do capítulo" value={project.context} onChange={(e) => setProject({ ...project, context: e.target.value })} rows={3} placeholder="Contexto da cena, personalidade dos personagens, tom…"/>
             <label className="dash-font">Fonte da tradução
-              <select aria-label="Fonte da tradução automática" value={project.font || "Comic Neue"} style={{ fontFamily: project.font || "Comic Neue" }} onChange={(e) => setProject({ ...project, font: e.target.value })}>{comicFonts.map((f) => <option key={f} value={f}>{f}</option>)}</select>
+              <select aria-label="Fonte da tradução automática" value={project.font || "Comic Neue"} style={{ fontFamily: project.font || "Comic Neue" }} onChange={(e) => setProject({ ...project, font: e.target.value })}>
+                <optgroup label="Padrão">{comicFonts.map((f) => <option key={f} value={f}>{f}</option>)}</optgroup>
+                {libraryFonts.filter((f) => !comicFonts.includes(f)).length > 0 && <optgroup label="Biblioteca (baixadas)">{libraryFonts.filter((f) => !comicFonts.includes(f)).map((f) => <option key={f} value={f}>{f}</option>)}</optgroup>}
+                {project.font && !comicFonts.includes(project.font) && !libraryFonts.includes(project.font) && <option value={project.font}>{project.font}</option>}
+              </select>
             </label>
+            <label className="dash-check"><input type="checkbox" checked={project.autoFont !== false} onChange={(e) => setProject({ ...project, autoFont: e.target.checked, detectedFont: e.target.checked ? undefined : project.detectedFont })}/> Detectar a fonte dos balões automaticamente{project.detectedFont && <> · <em>original: {project.detectedFont}</em> <button type="button" className="text-primary underline" onClick={() => setProject({ ...project, detectedFont: undefined })}>detectar de novo</button></>}</label>
             <div className="dash-row">
               {batchBusy ? <Button variant="destructive" onClick={() => { stopRequested.current = true; }}><CircleStop size={16}/> Pausar</Button> : <Button onClick={() => void processChapter()} disabled={!items.length}><Play size={16}/> Traduzir capítulo</Button>}
               <Button variant="secondary" onClick={() => void processChapter("selected")} disabled={batchBusy || !selected.size}>Só selecionadas ({selected.size})</Button>
