@@ -48,6 +48,9 @@ function Index() {
   const [readerOpen, setReaderOpen] = useState(false);
   const [batchBusy, setBatchBusy] = useState(false);
   const [batchCurrent, setBatchCurrent] = useState(0);
+  const [batchTotal, setBatchTotal] = useState(0);
+  const [selectMode, setSelectMode] = useState(false);
+  const lastPicked = useRef<string | null>(null);
   const [filter, setFilter] = useState<"all" | "todo" | "done" | "error">("all");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [showKeys, setShowKeys] = useState(false);
@@ -231,8 +234,8 @@ function Index() {
     }
   }
 
-  async function processOne(item: Item, position: number) {
-    setBatchCurrent(position + 1);
+  async function processOne(item: Item, position: number, track = true) {
+    if (track) setBatchCurrent(position + 1);
     const lines = scriptCache.current.get(item.id);
     if (!lines) { updateItem(item.id, { processState: "error", processError: "Página não foi lida pela análise do capítulo." }); return; }
     if (!lines.length) { updateItem(item.id, { processState: "done", processError: undefined, preview: false }); return; }
@@ -258,6 +261,7 @@ function Index() {
     if (!items.length || batchBusy) return;
     stopRequested.current = false;
     setBatchBusy(true);
+    setBatchTotal(items.length);
     const queue = items.filter((i) => mode === "failed" ? i.processState === "error" : mode === "selected" ? selected.has(i.id) : i.processState !== "done");
     try {
       let fontChecked = project?.autoFont === false || !!project?.detectedFont;
@@ -278,6 +282,75 @@ function Index() {
     setStatus(stopRequested.current ? "Automação pausada. O progresso foi mantido." : "Automação concluída. Revise as páginas no modo leitura.");
   }
 
+  /**
+   * Translates only the chosen pages, several at the same time.
+   * Each page is read with its next page as context (so cut speech is joined), and
+   * windows run in parallel instead of walking the whole chapter from page 1.
+   */
+  async function translateSelected(ids = selected) {
+    const chosen = items.filter((i) => ids.has(i.id));
+    if (!chosen.length || batchBusy) return;
+    stopRequested.current = false;
+    setBatchBusy(true); setBatchCurrent(0); setBatchTotal(chosen.length);
+    let done = 0;
+    const tick = () => { done++; setBatchCurrent(done); setStatus(`Traduzindo ao mesmo tempo: ${done} de ${chosen.length} página(s) prontas…`); };
+    // Group consecutive chosen pages into windows of up to 2.
+    const windows: Item[][] = [];
+    for (const it of chosen) {
+      const last = windows.at(-1), prev = last?.at(-1);
+      if (last && prev && last.length < 2 && items.indexOf(prev) + 1 === items.indexOf(it)) last.push(it);
+      else windows.push([it]);
+    }
+    for (const it of chosen) updateItem(it.id, { processState: "waiting", processError: undefined });
+    setStatus(`Traduzindo ${chosen.length} página(s) ao mesmo tempo…`);
+    let fontChecked = project?.autoFont === false || !!project?.detectedFont;
+    const failures: string[] = [];
+    await pool(windows, 3, async (win) => {
+      if (stopRequested.current) return;
+      try {
+        const start = items.indexOf(win[0]!);
+        const missing = win.filter((it) => !scriptCache.current.has(it.id));
+        if (missing.length) {
+          const after = items[start + win.length];
+          const view = after ? [...win, after] : win; // next page only as context for cut speech
+          const images = await Promise.all(view.map(async (i) => shrink(await originalOf(i))));
+          let res;
+          for (let attempt = 0; ; attempt++) {
+            try { res = await runAnalyzeChapter({ data: { images, startPage: start + 1, context: fullContext, previous: "" } }); break; }
+            catch (e) { if (attempt >= 2 || stopRequested.current || (e instanceof Error && e.message.startsWith("SEM_CREDITOS"))) throw e; await new Promise((ok) => setTimeout(ok, 2000 * 2 ** attempt)); }
+          }
+          for (const pg of res.pages) { const it = items[pg.page - 1]; if (it && win.includes(it)) scriptCache.current.set(it.id, pg.lines); }
+          for (const it of win) if (!scriptCache.current.has(it.id)) scriptCache.current.set(it.id, []);
+        }
+        if (!fontChecked) { const first = win.find((it) => scriptCache.current.get(it.id)?.length); if (first) { fontChecked = true; await autoDetectFont(first, scriptCache.current.get(first.id)!); } }
+        await Promise.all(win.map(async (it) => { if (!stopRequested.current) { await processOne(it, items.indexOf(it), false); tick(); } }));
+      } catch (e) {
+        const msg = e instanceof Error ? e.message.replace(/^SEM_CREDITOS: /, "") : "erro";
+        failures.push(msg);
+        for (const it of win) updateItem(it.id, { processState: "error", processError: msg });
+        if (e instanceof Error && e.message.startsWith("SEM_CREDITOS")) stopRequested.current = true; // out of credits: stop the rest
+      }
+    });
+    setBatchBusy(false); setBatchPhase("");
+    setStatus(stopRequested.current && !failures.length ? "Tradução pausada. O progresso foi mantido."
+      : failures.length ? `Terminou com ${failures.length} falha(s): ${failures[0]} Use "Falhas" para tentar de novo.`
+      : `${chosen.length} página(s) traduzida(s). Revise no modo leitura.`);
+    setSelected(new Set()); setSelectMode(false);
+  }
+
+  function pick(id: string, range: boolean) {
+    setSelected((s) => {
+      const n = new Set(s);
+      if (range && lastPicked.current) {
+        const a = items.findIndex((i) => i.id === lastPicked.current), b = items.findIndex((i) => i.id === id);
+        if (a >= 0 && b >= 0) { for (const it of items.slice(Math.min(a, b), Math.max(a, b) + 1)) n.add(it.id); return n; }
+      }
+      n.has(id) ? n.delete(id) : n.add(id);
+      return n;
+    });
+    lastPicked.current = id;
+  }
+
   function move(id: string, dir: number) {
     setItems((prev) => { const a = prev.findIndex((i) => i.id === id), b = a + dir; if (a < 0 || b < 0 || b >= prev.length) return prev; const c = [...prev]; const [it] = c.splice(a, 1); if (it) c.splice(b, 0, it); return c; });
   }
@@ -293,7 +366,6 @@ function Index() {
     updateItem(id, { dataUrl: it.original, original: undefined, edited: false, processState: undefined, processError: undefined });
     setStatus("Página voltou ao original.");
   }
-  const toggle = (id: string) => setSelected((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   function removeSelected() { setItems((p) => p.filter((i) => !selected.has(i.id))); setSelected(new Set()); }
   function sortByName() { setItems((p) => [...p].sort((a, b) => a.url.localeCompare(b.url, undefined, { numeric: true }))); }
 
@@ -466,10 +538,10 @@ function Index() {
             <label className="dash-check"><input type="checkbox" checked={project.autoFont !== false} onChange={(e) => setProject({ ...project, autoFont: e.target.checked, detectedFont: e.target.checked ? undefined : project.detectedFont })}/> Detectar a fonte dos balões automaticamente{project.detectedFont && <> · <em>original: {project.detectedFont}</em> <button type="button" className="text-primary underline" onClick={() => setProject({ ...project, detectedFont: undefined })}>detectar de novo</button></>}</label>
             <div className="dash-row">
               {batchBusy ? <Button variant="destructive" onClick={() => { stopRequested.current = true; }}><CircleStop size={16}/> Pausar</Button> : <Button onClick={() => void processChapter()} disabled={!items.length}><Play size={16}/> Traduzir capítulo</Button>}
-              <Button variant="secondary" onClick={() => void processChapter("selected")} disabled={batchBusy || !selected.size}>Só selecionadas ({selected.size})</Button>
+              <Button variant="secondary" onClick={() => void translateSelected()} disabled={batchBusy || !selected.size}>Traduzir selecionadas ({selected.size})</Button>
               <Button variant="ghost" onClick={() => void processChapter("failed")} disabled={batchBusy || !stats.error}><RefreshCw size={16}/> Falhas</Button>
             </div>
-            {batchBusy && <div className="automation-progress" role="status"><div style={{ width: `${Math.max(4, (batchCurrent / items.length) * 100)}%` }}/><span>Página {batchCurrent} de {items.length}</span></div>}
+            {batchBusy && <div className="automation-progress" role="status"><div style={{ width: `${Math.max(4, (batchCurrent / (batchTotal || items.length)) * 100)}%` }}/><span>{batchTotal && batchTotal !== items.length ? `${batchCurrent} de ${batchTotal} selecionadas` : `Página ${batchCurrent} de ${items.length}`}</span></div>}
           </section>
 
           <section className="dash-card dash-gloss">
@@ -497,6 +569,7 @@ function Index() {
               {([["all", "Todas"], ["todo", "Pendentes"], ["done", "Prontas"], ["error", "Revisar"]] as const).map(([k, l]) => <button key={k} className={filter === k ? "on" : ""} onClick={() => setFilter(k)}>{l}</button>)}
             </div>
             <div className="dash-row">
+              <Button variant={selectMode ? "default" : "ghost"} size="sm" onClick={() => { setSelectMode((v) => !v); if (selectMode) setSelected(new Set()); }} disabled={!items.length}><CheckCircle2 size={14}/> {selectMode ? "Concluir seleção" : "Selecionar"}</Button>
               <Button variant="ghost" size="sm" onClick={() => setSelected(selected.size === items.length ? new Set() : new Set(items.map((i) => i.id)))} disabled={!items.length}>{selected.size === items.length && items.length ? "Desmarcar" : "Selecionar tudo"}</Button>
               <Button variant="ghost" size="sm" onClick={sortByName} disabled={!items.length}><ArrowDownAZ size={14}/> Ordenar</Button>
               <Button variant="ghost" size="sm" onClick={removeSelected} disabled={!selected.size}><Trash2 size={14}/> Remover</Button>
@@ -504,11 +577,11 @@ function Index() {
           </div>
           {status && <p className="dash-status">{status}{status.includes("créditos de IA acabaram") && <> <Button variant="link" size="sm" onClick={() => setAiOpen(true)}>Ver conta de IA</Button></>}</p>}
           {visible.length === 0 ? <div className="dash-empty">{items.length ? "Nada neste filtro." : <><strong>Nenhuma página ainda</strong><span>Cole links ou envie imagens do computador para começar.</span></>}</div> : (
-            <ul className="dash-pages">
+            <ul className={`dash-pages ${selectMode ? "selecting" : ""}`}>
               {visible.map((item) => { const idx = items.indexOf(item); return (
                 <li key={item.id} draggable onDragStart={() => setDragId(item.id)} onDragOver={(e) => e.preventDefault()} onDrop={() => dropOn(item.id)} className={`${dragId === item.id ? "drag" : ""} ${selected.has(item.id) ? "sel" : ""}`}>
-                  <button className="dash-thumb" onClick={() => setEditingId(item.id)} aria-label={`Editar página ${idx + 1}`}><img src={item.dataUrl ?? item.url} alt={`Página ${idx + 1}`} loading="lazy"/></button>
-                  <input type="checkbox" className="dash-pick" aria-label="Selecionar página" checked={selected.has(item.id)} onChange={() => toggle(item.id)}/>
+                  <button className="dash-thumb" onClick={(e) => selectMode ? pick(item.id, e.shiftKey) : setEditingId(item.id)} aria-label={selectMode ? `Selecionar página ${idx + 1}` : `Editar página ${idx + 1}`}><img src={item.dataUrl ?? item.url} alt={`Página ${idx + 1}`} loading="lazy"/></button>
+                  <input type="checkbox" className="dash-pick" aria-label="Selecionar página" checked={selected.has(item.id)} onChange={() => {}} onClick={(e) => pick(item.id, e.shiftKey)}/>
                   <span className="dash-num">{idx + 1}</span>
                   {item.processState && <span className={`process-badge process-${item.processState}`}>{item.processState === "waiting" ? "na fila" : item.processState === "processing" ? "traduzindo" : item.processState === "done" ? "pronta" : "revisar"}</span>}
                   {item.edited && item.processState !== "done" && <span className="process-badge process-done">editada</span>}
@@ -527,6 +600,15 @@ function Index() {
         </section>
       </div>
 
+      {(selectMode || selected.size > 0) && !editing && !readerOpen && (
+        <div className="dash-selbar" role="toolbar" aria-label="Páginas selecionadas">
+          <strong>{selected.size}</strong><span>selecionada(s)</span>
+          <Button size="sm" onClick={() => void translateSelected()} disabled={batchBusy || !selected.size}><Sparkles size={14}/> Traduzir</Button>
+          <Button size="sm" variant="secondary" onClick={() => void processChapter("selected")} disabled={batchBusy || !selected.size} title="Uma por vez, usando o resumo das páginas anteriores">Em ordem</Button>
+          <Button size="sm" variant="ghost" onClick={removeSelected} disabled={!selected.size} aria-label="Remover selecionadas"><Trash2 size={14}/></Button>
+          <Button size="sm" variant="ghost" onClick={() => { setSelected(new Set()); setSelectMode(false); }} aria-label="Cancelar seleção"><X size={14}/></Button>
+        </div>
+      )}
       {showKeys && <div className="dash-modal" role="dialog" aria-label="Atalhos" onClick={() => setShowKeys(false)}><div onClick={(e) => e.stopPropagation()}>
         <h2>Atalhos do editor</h2>
         <dl>{[["V", "Mover objetos"], ["R", "Selecionar região"], ["B", "Pincel"], ["I", "Conta-gotas"], ["T", "Texto"], ["L", "Balão"], ["Ctrl+Z / Ctrl+Y", "Desfazer / refazer"], ["Ctrl+D", "Duplicar objeto"], ["Delete", "Excluir objeto"], ["F", "Preencher região com a cor"], ["Setas", "Mover objeto (Shift = 10px)"], ["+ / −", "Zoom"], ["PageUp / PageDown", "Página anterior / próxima"], ["Ctrl+S", "Salvar"], ["Esc", "Fechar"]].map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
