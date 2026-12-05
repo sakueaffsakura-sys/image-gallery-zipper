@@ -1,11 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { importFromApi } from "@/lib/api-import.functions";
 import { extractImages } from "@/lib/api-import";
 import { zipSync, type Zippable } from "fflate";
 import { Button } from "@/components/ui/button";
-import { Menu, ArrowDownAZ, BookOpen, CopyPlus, RotateCcw, Search, CheckCircle2, CircleStop, FileArchive, FileText, FolderOpen, Images, Keyboard, Link2, Pencil, Play, Plus, RefreshCw, Sparkles, Trash2, TriangleAlert, Upload, X } from "lucide-react";
+import { Menu, Download, Languages, BookText, ListChecks, ArrowDownAZ, BookOpen, CopyPlus, RotateCcw, Search, CheckCircle2, CircleStop, FileArchive, FileText, FolderOpen, Images, Keyboard, Link2, Pencil, Play, Plus, RefreshCw, Sparkles, Trash2, TriangleAlert, Upload, X } from "lucide-react";
 import { ImageEditor } from "@/components/ImageEditor";
 import { ReaderMode } from "@/components/ReaderMode";
 import { AiAccountDialog } from "@/components/AiAccountDialog";
@@ -56,6 +56,8 @@ function Index() {
   const [showKeys, setShowKeys] = useState(false);
   const [search, setSearch] = useState("");
   const [sideOpen, setSideOpen] = useState(false);
+  const [view, setView] = useState<"pages" | "translate" | "glossary">("pages");
+  const [fileHover, setFileHover] = useState(false);
   const stopRequested = useRef(false);
   const loadImage = useServerFn(fetchImageData);
   const runAnalyzeChapter = useServerFn(analyzeChapter);
@@ -454,154 +456,209 @@ function Index() {
 
   const [aiOpen, setAiOpen] = useState(false);
   const pct = items.length ? Math.round((items.filter((i) => i.processState === "done" || i.edited).length / items.length) * 100) : 0;
-  if (!project) return <main className="dash-loading">Carregando projetos…</main>;
+  if (!project) return <main className="ws-loading">Carregando projetos…</main>;
+
+  const counts = {
+    all: items.length,
+    todo: items.filter((i) => !i.edited && i.processState !== "done").length,
+    done: items.filter((i) => i.processState === "done" || i.edited).length,
+    error: stats.error,
+  };
+  const libraryOnly = libraryFonts.filter((f) => !comicFonts.includes(f));
+  const groups = Object.entries(projects.filter((p) => `${p.name} ${p.work}`.toLowerCase().includes(search.toLowerCase())).reduce<Record<string, Project[]>>((g, p) => { (g[p.work || "Sem obra"] ??= []).push(p); return g; }, {}));
+  const progressOf = (p: Project) => p.items.length ? Math.round((p.items.filter((i) => i.processState === "done" || i.edited).length / p.items.length) * 100) : 0;
+  const onFilesDrop = (e: DragEvent) => { if (e.dataTransfer.files.length) { e.preventDefault(); setFileHover(false); void addFiles(e.dataTransfer.files); } };
 
   return (
-    <main className="dash">
-      <div className="dash-mobilebar">
-        <button aria-label="Abrir capítulos" onClick={() => setSideOpen(true)}><Menu size={20}/></button>
-        <div className="dash-brand"><span>ZIPSHOT</span><em>STUDIO</em></div>
-        <span className="dash-mobile-count">{items.length} pág.</span>
+    <div className="ws" data-view={view}>
+      {/* Barra do celular */}
+      <div className="ws-topbar">
+        <button className="ws-iconbtn" aria-label="Abrir capítulos" onClick={() => setSideOpen(true)}><Menu size={20}/></button>
+        <span className="ws-logo"><b>Z</b>ZipShot</span>
+        <button className="ws-iconbtn" aria-label="Conta de IA" onClick={() => setAiOpen(true)}><Sparkles size={18}/></button>
       </div>
-      {sideOpen && <div className="dash-backdrop" onClick={() => setSideOpen(false)}/>}
-      <aside className={`dash-side ${sideOpen ? "open" : ""}`}>
-        <div className="dash-brand"><span>ZIPSHOT</span><em>STUDIO</em></div>
-        <Button className="w-full" onClick={() => { createProject(); setSideOpen(false); }}><Plus size={16}/> Novo capítulo</Button>
-        <Button variant="ghost" className="w-full" onClick={duplicateProject}><CopyPlus size={16}/> Duplicar capítulo</Button>
-        <Button variant="ghost" className="w-full" onClick={() => setAiOpen(true)}><Sparkles size={16}/> Conta de IA</Button>
-        <AiAccountDialog open={aiOpen} onOpenChange={setAiOpen}/>
-        <label className="dash-search"><Search size={14}/><input aria-label="Buscar capítulos" placeholder="Buscar obra ou capítulo…" value={search} onChange={(e) => setSearch(e.target.value)}/></label>
-        <div className="dash-projects">
-          {Object.entries(projects.filter((p) => `${p.name} ${p.work}`.toLowerCase().includes(search.toLowerCase())).reduce<Record<string, Project[]>>((g, p) => { (g[p.work || "Sem obra"] ??= []).push(p); return g; }, {})).map(([work, list]) => (
-            <div key={work} className="dash-group">
-              <p className="dash-label">{work} <span>{list.length}</span></p>
-              <ul>
-                {list.map((p) => (
-                  <li key={p.id} className={p.id === project.id ? "active" : ""}>
-                    <button onClick={() => { setProject(p); setSelected(new Set()); setSideOpen(false); }}>
-                      <FolderOpen size={14}/><span><strong>{p.name || "Sem nome"}</strong><small>{p.items.length} pág. · {p.items.length ? Math.round((p.items.filter((i) => i.processState === "done" || i.edited).length / p.items.length) * 100) : 0}% · {new Date(p.updatedAt).toLocaleDateString("pt-BR")}</small></span>
-                    </button>
-                    <button aria-label="Excluir projeto" className="dash-del" onClick={() => void removeProject(p.id)}><Trash2 size={13}/></button>
-                  </li>
-                ))}
-              </ul>
+      {sideOpen && <div className="ws-backdrop" onClick={() => setSideOpen(false)}/>}
+
+      {/* Lateral: capítulos */}
+      <aside className={`ws-side ${sideOpen ? "open" : ""}`}>
+        <div className="ws-side-head">
+          <span className="ws-logo"><b>Z</b>ZipShot <em>Studio</em></span>
+          <button className="ws-iconbtn ws-only-mobile" aria-label="Fechar" onClick={() => setSideOpen(false)}><X size={18}/></button>
+        </div>
+        <div className="ws-side-actions">
+          <Button className="flex-1" onClick={() => { createProject(); setSideOpen(false); }}><Plus size={16}/> Novo capítulo</Button>
+          <Button variant="secondary" size="icon" aria-label="Duplicar capítulo" title="Duplicar capítulo" onClick={duplicateProject}><CopyPlus size={16}/></Button>
+        </div>
+        <label className="ws-search"><Search size={14}/><input aria-label="Buscar capítulos" placeholder="Buscar obra ou capítulo" value={search} onChange={(e) => setSearch(e.target.value)}/></label>
+        <nav className="ws-projects" aria-label="Capítulos">
+          {groups.length === 0 && <p className="ws-muted ws-pad">Nada encontrado.</p>}
+          {groups.map(([work, list]) => (
+            <div key={work} className="ws-group">
+              <p className="ws-group-title"><span>{work}</span><small>{list.length}</small></p>
+              {list.map((p) => (
+                <div key={p.id} className={`ws-project ${p.id === project.id ? "active" : ""}`}>
+                  <button className="ws-project-main" onClick={() => { setProject(p); setSelected(new Set()); setSideOpen(false); }}>
+                    <strong>{p.name || "Sem nome"}</strong>
+                    <small>{p.items.length} pág. · {new Date(p.updatedAt).toLocaleDateString("pt-BR")}</small>
+                    <span className="ws-mini-bar"><i style={{ width: `${progressOf(p)}%` }}/></span>
+                  </button>
+                  <button aria-label="Excluir capítulo" className="ws-project-del" onClick={() => void removeProject(p.id)}><Trash2 size={14}/></button>
+                </div>
+              ))}
             </div>
           ))}
+        </nav>
+        <div className="ws-side-foot">
+          <button onClick={() => setAiOpen(true)}><Sparkles size={15}/> Conta de IA</button>
+          <button onClick={() => setShowKeys(true)}><Keyboard size={15}/> Atalhos</button>
         </div>
-        <button className="dash-keys" onClick={() => setShowKeys(true)}><Keyboard size={14}/> Atalhos do editor</button>
       </aside>
+      <AiAccountDialog open={aiOpen} onOpenChange={setAiOpen}/>
 
-      <div className="dash-main">
-        <header className="dash-head">
-          <div className="dash-titles">
-            <p className="dash-kicker"><Sparkles size={14}/> MANGÁ · MANHWA · COMICS</p>
-            <input aria-label="Nome do capítulo" className="dash-title" value={project.name} onChange={(e) => setProject({ ...project, name: e.target.value })}/>
-            <input aria-label="Nome da obra" className="dash-work" placeholder="Nome da obra (ativa o glossário fixo)" value={project.work} onChange={(e) => setProject({ ...project, work: e.target.value })}/>
+      <main className="ws-main">
+        {/* Cabeçalho do capítulo */}
+        <header className="ws-header">
+          <div className="ws-heading">
+            <input aria-label="Nome da obra" className="ws-work" placeholder="Nome da obra" value={project.work} onChange={(e) => setProject({ ...project, work: e.target.value })}/>
+            <input aria-label="Nome do capítulo" className="ws-title" value={project.name} onChange={(e) => setProject({ ...project, name: e.target.value })}/>
+            <div className="ws-progress" title={`${pct}% pronto`}>
+              <span className="ws-bar"><i style={{ width: `${pct}%` }}/></span>
+              <span className="ws-progress-text"><b>{counts.done}</b>/{items.length} prontas{stats.error ? <> · <em>{stats.error} para revisar</em></> : null}</span>
+            </div>
           </div>
-          <div className="dash-export">
-            <Button variant="outline" onClick={() => setReaderOpen(true)} disabled={!items.length}><BookOpen size={16}/> Ler & editar</Button>
-            <Button variant="secondary" onClick={() => void exportArchive("zip")} disabled={!items.length || !!busy}><FileArchive size={16}/> {busy === "zip" ? "…" : "ZIP"}</Button>
-            <Button variant="secondary" onClick={() => void exportArchive("cbz")} disabled={!items.length || !!busy}><BookOpen size={16}/> {busy === "cbz" ? "…" : "CBZ"}</Button>
-            <Button variant="secondary" onClick={() => void exportPdf()} disabled={!items.length || !!busy}><FileText size={16}/> {busy === "pdf" ? "…" : "PDF"}</Button>
+          <div className="ws-actions">
+            <Button variant="outline" onClick={() => setReaderOpen(true)} disabled={!items.length}><BookOpen size={16}/> Ler</Button>
+            <div className="ws-export" role="group" aria-label="Exportar">
+              <span><Download size={14}/></span>
+              <button onClick={() => void exportArchive("zip")} disabled={!items.length || !!busy}>{busy === "zip" ? "…" : "ZIP"}</button>
+              <button onClick={() => void exportArchive("cbz")} disabled={!items.length || !!busy}>{busy === "cbz" ? "…" : "CBZ"}</button>
+              <button onClick={() => void exportPdf()} disabled={!items.length || !!busy}>{busy === "pdf" ? "…" : "PDF"}</button>
+            </div>
+            {batchBusy
+              ? <Button variant="destructive" onClick={() => { stopRequested.current = true; }}><CircleStop size={16}/> Pausar</Button>
+              : <Button onClick={() => void processChapter()} disabled={!items.length}><Play size={16}/> Traduzir capítulo</Button>}
           </div>
         </header>
 
-        <section className="dash-stats">
-          <div><Images size={18}/><strong>{stats.total}</strong><span>Páginas</span></div>
-          <div><CheckCircle2 size={18}/><strong>{stats.done}</strong><span>Traduzidas pela IA</span></div>
-          <div><Pencil size={18}/><strong>{stats.edited}</strong><span>Editadas</span></div>
-          <div className={stats.error ? "warn" : ""}><TriangleAlert size={18}/><strong>{stats.error}</strong><span>Para revisar</span></div>
-          <div className="dash-ring" style={{ ["--p" as string]: `${pct}%` }}><strong>{pct}%</strong><span>Progresso</span></div>
-        </section>
+        {batchBusy && (
+          <div className="ws-running" role="status">
+            <span className="ws-bar"><i style={{ width: `${Math.max(3, (batchCurrent / (batchTotal || items.length)) * 100)}%` }}/></span>
+            <span>{batchPhase || (batchTotal && batchTotal !== items.length ? `${batchCurrent} de ${batchTotal} selecionadas` : `Página ${batchCurrent} de ${items.length}`)}</span>
+          </div>
+        )}
+        {status && <p className="ws-status">{status}{status.includes("créditos de IA acabaram") && <> <Button variant="link" size="sm" onClick={() => setAiOpen(true)}>Ver conta de IA</Button></>}<button aria-label="Fechar aviso" onClick={() => setStatus(null)}><X size={13}/></button></p>}
 
-        <div className="dash-grid">
-          <section className="dash-card">
-            <h2><Link2 size={16}/> Importar páginas</h2>
-            <textarea value={raw} onChange={(e) => setRaw(e.target.value)} rows={3} placeholder="Cole links de imagens, um link de API JSON ou o próprio JSON…"/>
-            <div className="dash-row">
-              <Button onClick={() => void add()} disabled={!parsed.length && !/^[[{]/.test(raw.trim())}><Plus size={16}/> Adicionar {parsed.length ? `(${parsed.length})` : ""}</Button>
-              <label className="dash-file"><Upload size={16}/> Do computador<input type="file" accept="image/*" multiple className="hidden" onChange={(e) => { void addFiles(e.target.files); e.target.value = ""; }}/></label>
-              <label className="dash-check"><input type="checkbox" checked={onlyImages} onChange={(e) => setOnlyImages(e.target.checked)}/> Só imagens</label>
+        {/* Abas no celular */}
+        <nav className="ws-viewtabs" aria-label="Seções">
+          {([["pages", "Páginas", Images], ["translate", "Tradução", Languages], ["glossary", "Glossário", BookText]] as const).map(([k, label, Icon]) => (
+            <button key={k} className={view === k ? "on" : ""} onClick={() => setView(k)}><Icon size={15}/> {label}</button>
+          ))}
+        </nav>
+
+        <div className="ws-body">
+          {/* Páginas */}
+          <section className="ws-panel ws-pages" onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setFileHover(true); } }} onDragLeave={() => setFileHover(false)} onDrop={onFilesDrop} data-hover={fileHover || undefined}>
+            <div className="ws-import">
+              <Link2 size={16} className="ws-import-icon"/>
+              <textarea value={raw} onChange={(e) => setRaw(e.target.value)} rows={1} placeholder="Cole links de imagens, link de API ou JSON…" onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) void add(); }}/>
+              <Button size="sm" onClick={() => void add()} disabled={!parsed.length && !/^[[{]/.test(raw.trim())}><Plus size={15}/> Adicionar{parsed.length ? ` (${parsed.length})` : ""}</Button>
+              <label className="ws-upload" title="Enviar imagens do computador"><Upload size={15}/><span>Enviar</span><input type="file" accept="image/*" multiple className="hidden" onChange={(e) => { void addFiles(e.target.files); e.target.value = ""; }}/></label>
+              <label className="ws-check" title="Ignorar links que não são imagens"><input type="checkbox" checked={onlyImages} onChange={(e) => setOnlyImages(e.target.checked)}/> Só imagens</label>
             </div>
-          </section>
 
-          <section className="dash-card dash-auto">
-            <h2><Sparkles size={16}/> Super automação</h2>
-            <textarea aria-label="Contexto do capítulo" value={project.context} onChange={(e) => setProject({ ...project, context: e.target.value })} rows={3} placeholder="Contexto da cena, personalidade dos personagens, tom…"/>
-            <label className="dash-font">Fonte da tradução
-              <select aria-label="Fonte da tradução automática" value={project.font || "Comic Neue"} style={{ fontFamily: project.font || "Comic Neue" }} onChange={(e) => setProject({ ...project, font: e.target.value })}>
-                <optgroup label="Padrão">{comicFonts.map((f) => <option key={f} value={f}>{f}</option>)}</optgroup>
-                {libraryFonts.filter((f) => !comicFonts.includes(f)).length > 0 && <optgroup label="Biblioteca (baixadas)">{libraryFonts.filter((f) => !comicFonts.includes(f)).map((f) => <option key={f} value={f}>{f}</option>)}</optgroup>}
-                {project.font && !comicFonts.includes(project.font) && !libraryFonts.includes(project.font) && <option value={project.font}>{project.font}</option>}
-              </select>
-            </label>
-            <label className="dash-check"><input type="checkbox" checked={project.autoFont !== false} onChange={(e) => setProject({ ...project, autoFont: e.target.checked, detectedFont: e.target.checked ? undefined : project.detectedFont })}/> Detectar a fonte dos balões automaticamente{project.detectedFont && <> · <em>original: {project.detectedFont}</em> <button type="button" className="text-primary underline" onClick={() => setProject({ ...project, detectedFont: undefined })}>detectar de novo</button></>}</label>
-            <div className="dash-row">
-              {batchBusy ? <Button variant="destructive" onClick={() => { stopRequested.current = true; }}><CircleStop size={16}/> Pausar</Button> : <Button onClick={() => void processChapter()} disabled={!items.length}><Play size={16}/> Traduzir capítulo</Button>}
-              <Button variant="secondary" onClick={() => void translateSelected()} disabled={batchBusy || !selected.size}>Traduzir selecionadas ({selected.size})</Button>
-              <Button variant="ghost" onClick={() => void processChapter("failed")} disabled={batchBusy || !stats.error}><RefreshCw size={16}/> Falhas</Button>
-            </div>
-            {batchBusy && <div className="automation-progress" role="status"><div style={{ width: `${Math.max(4, (batchCurrent / (batchTotal || items.length)) * 100)}%` }}/><span>{batchTotal && batchTotal !== items.length ? `${batchCurrent} de ${batchTotal} selecionadas` : `Página ${batchCurrent} de ${items.length}`}</span></div>}
-          </section>
-
-          <section className="dash-card dash-gloss">
-            <h2>Glossário fixo {project.work && <small>· {project.work}</small>}</h2>
-            {!project.work ? <p className="dash-muted">Dê um nome à obra para guardar termos que valem em todos os capítulos.</p> : <>
-              <div className="dash-gloss-list">
-                {glossary.map((g, i) => (
-                  <div key={i} className="dash-gloss-row">
-                    <input aria-label="Termo original" value={g.original} placeholder="Original" onChange={(e) => setGloss(glossary.map((x, j) => j === i ? { ...x, original: e.target.value } : x))}/>
-                    <span>→</span>
-                    <input aria-label="Tradução" value={g.translation} placeholder="Tradução" onChange={(e) => setGloss(glossary.map((x, j) => j === i ? { ...x, translation: e.target.value } : x))}/>
-                    <button aria-label="Remover termo" onClick={() => setGloss(glossary.filter((_, j) => j !== i))}><X size={13}/></button>
-                  </div>
+            <div className="ws-toolbar">
+              <div className="ws-filters">
+                {([["all", "Todas"], ["todo", "Pendentes"], ["done", "Prontas"], ["error", "Revisar"]] as const).map(([k, l]) => (
+                  <button key={k} className={filter === k ? "on" : ""} onClick={() => setFilter(k)}>{l} <small>{counts[k]}</small></button>
                 ))}
               </div>
-              <Button variant="ghost" size="sm" onClick={() => setGloss([...glossary, { original: "", translation: "" }])}><Plus size={14}/> Adicionar termo</Button>
-            </>}
-          </section>
-        </div>
+              <div className="ws-tools">
+                <Button variant={selectMode ? "default" : "ghost"} size="sm" onClick={() => { setSelectMode((v) => !v); if (selectMode) setSelected(new Set()); }} disabled={!items.length}><ListChecks size={15}/> {selectMode ? "Concluir" : "Selecionar"}</Button>
+                {selectMode && <Button variant="ghost" size="sm" onClick={() => setSelected(selected.size === items.length ? new Set() : new Set(items.map((i) => i.id)))}>{selected.size === items.length ? "Nenhuma" : "Todas"}</Button>}
+                <Button variant="ghost" size="sm" onClick={sortByName} disabled={!items.length} title="Ordenar por nome"><ArrowDownAZ size={15}/></Button>
+              </div>
+            </div>
 
-        <section className="dash-card">
-          <div className="dash-gallery-head">
-            <h2>Páginas</h2>
-            <div className="dash-tabs">
-              {([["all", "Todas"], ["todo", "Pendentes"], ["done", "Prontas"], ["error", "Revisar"]] as const).map(([k, l]) => <button key={k} className={filter === k ? "on" : ""} onClick={() => setFilter(k)}>{l}</button>)}
-            </div>
-            <div className="dash-row">
-              <Button variant={selectMode ? "default" : "ghost"} size="sm" onClick={() => { setSelectMode((v) => !v); if (selectMode) setSelected(new Set()); }} disabled={!items.length}><CheckCircle2 size={14}/> {selectMode ? "Concluir seleção" : "Selecionar"}</Button>
-              <Button variant="ghost" size="sm" onClick={() => setSelected(selected.size === items.length ? new Set() : new Set(items.map((i) => i.id)))} disabled={!items.length}>{selected.size === items.length && items.length ? "Desmarcar" : "Selecionar tudo"}</Button>
-              <Button variant="ghost" size="sm" onClick={sortByName} disabled={!items.length}><ArrowDownAZ size={14}/> Ordenar</Button>
-              <Button variant="ghost" size="sm" onClick={removeSelected} disabled={!selected.size}><Trash2 size={14}/> Remover</Button>
-            </div>
-          </div>
-          {status && <p className="dash-status">{status}{status.includes("créditos de IA acabaram") && <> <Button variant="link" size="sm" onClick={() => setAiOpen(true)}>Ver conta de IA</Button></>}</p>}
-          {visible.length === 0 ? <div className="dash-empty">{items.length ? "Nada neste filtro." : <><strong>Nenhuma página ainda</strong><span>Cole links ou envie imagens do computador para começar.</span></>}</div> : (
-            <ul className={`dash-pages ${selectMode ? "selecting" : ""}`}>
-              {visible.map((item) => { const idx = items.indexOf(item); return (
-                <li key={item.id} draggable onDragStart={() => setDragId(item.id)} onDragOver={(e) => e.preventDefault()} onDrop={() => dropOn(item.id)} className={`${dragId === item.id ? "drag" : ""} ${selected.has(item.id) ? "sel" : ""}`}>
-                  <button className="dash-thumb" onClick={(e) => selectMode ? pick(item.id, e.shiftKey) : setEditingId(item.id)} aria-label={selectMode ? `Selecionar página ${idx + 1}` : `Editar página ${idx + 1}`}><img src={item.dataUrl ?? item.url} alt={`Página ${idx + 1}`} loading="lazy"/></button>
-                  <input type="checkbox" className="dash-pick" aria-label="Selecionar página" checked={selected.has(item.id)} onChange={() => {}} onClick={(e) => pick(item.id, e.shiftKey)}/>
-                  <span className="dash-num">{idx + 1}</span>
-                  {item.processState && <span className={`process-badge process-${item.processState}`}>{item.processState === "waiting" ? "na fila" : item.processState === "processing" ? "traduzindo" : item.processState === "done" ? "pronta" : "revisar"}</span>}
-                  {item.edited && item.processState !== "done" && <span className="process-badge process-done">editada</span>}
-                  {item.preview && <div className="preview-label">IA desenhando…</div>}
-                  <div className="dash-page-bar">
-                    <button aria-label="Mover para trás" onClick={() => move(item.id, -1)}>←</button>
-                    <button aria-label="Mover para frente" onClick={() => move(item.id, 1)}>→</button>
-                    {item.original && <button aria-label="Voltar ao original" title="Voltar ao original" onClick={() => revertPage(item.id)}><RotateCcw size={12}/></button>}
-                    <button aria-label="Remover página" onClick={() => setItems((p) => p.filter((i) => i.id !== item.id))}><Trash2 size={12}/></button>
-                  </div>
-                  {item.processError && <p className="process-error" title={item.processError}>{item.processError}</p>}
-                </li>
-              ); })}
-            </ul>
-          )}
-        </section>
-      </div>
+            {visible.length === 0 ? (
+              <label className="ws-empty">
+                {items.length ? <span>Nenhuma página neste filtro.</span> : <>
+                  <span className="ws-empty-icon"><Upload size={22}/></span>
+                  <strong>Arraste imagens aqui</strong>
+                  <span>ou toque para escolher do aparelho. Também dá para colar links acima.</span>
+                  <input type="file" accept="image/*" multiple className="hidden" onChange={(e) => { void addFiles(e.target.files); e.target.value = ""; }}/>
+                </>}
+              </label>
+            ) : (
+              <ul className={`ws-grid ${selectMode ? "selecting" : ""}`}>
+                {visible.map((item) => { const idx = items.indexOf(item); const state = item.processState ?? (item.edited ? "done" : undefined); return (
+                  <li key={item.id} draggable={!selectMode} onDragStart={() => setDragId(item.id)} onDragOver={(e) => e.preventDefault()} onDrop={() => dropOn(item.id)} className={`ws-card ${dragId === item.id ? "drag" : ""} ${selected.has(item.id) ? "sel" : ""} ${state ? `is-${state}` : ""}`}>
+                    <button className="ws-thumb" onClick={(e) => selectMode ? pick(item.id, e.shiftKey) : setEditingId(item.id)} aria-label={selectMode ? `Selecionar página ${idx + 1}` : `Editar página ${idx + 1}`}>
+                      <img src={item.dataUrl ?? item.url} alt={`Página ${idx + 1}`} loading="lazy"/>
+                      {item.preview && <span className="ws-thumb-overlay">IA desenhando…</span>}
+                      {item.processState === "processing" && <span className="ws-thumb-overlay"><RefreshCw size={18} className="animate-spin"/></span>}
+                    </button>
+                    <input type="checkbox" className="ws-pick" aria-label={`Selecionar página ${idx + 1}`} checked={selected.has(item.id)} onChange={() => {}} onClick={(e) => pick(item.id, e.shiftKey)}/>
+                    <div className="ws-card-foot">
+                      <span className="ws-num">{idx + 1}</span>
+                      {state && <span className={`ws-chip ${state}`}>{state === "waiting" ? "Na fila" : state === "processing" ? "Traduzindo" : state === "done" ? (item.processState === "done" ? "Pronta" : "Editada") : "Revisar"}</span>}
+                      <span className="ws-card-tools">
+                        <button aria-label="Mover para trás" onClick={() => move(item.id, -1)}>‹</button>
+                        <button aria-label="Mover para frente" onClick={() => move(item.id, 1)}>›</button>
+                        {item.original && <button aria-label="Voltar ao original" title="Voltar ao original" onClick={() => revertPage(item.id)}><RotateCcw size={12}/></button>}
+                        <button aria-label="Remover página" onClick={() => setItems((p) => p.filter((i) => i.id !== item.id))}><Trash2 size={12}/></button>
+                      </span>
+                    </div>
+                    {item.processError && <p className="ws-card-error" title={item.processError}>{item.processError}</p>}
+                  </li>
+                ); })}
+              </ul>
+            )}
+          </section>
+
+          {/* Painel de tradução */}
+          <aside className="ws-inspector">
+            <section className="ws-panel ws-translate">
+              <h3><Languages size={16}/> Tradução com IA</h3>
+              <label className="ws-field">Contexto da cena
+                <textarea aria-label="Contexto do capítulo" value={project.context} onChange={(e) => setProject({ ...project, context: e.target.value })} rows={4} placeholder="Quem fala, personalidade, tom, gírias…"/>
+              </label>
+              <label className="ws-field">Fonte das falas
+                <select aria-label="Fonte da tradução automática" value={project.font || "Comic Neue"} style={{ fontFamily: project.font || "Comic Neue" }} onChange={(e) => setProject({ ...project, font: e.target.value })}>
+                  <optgroup label="Padrão">{comicFonts.map((f) => <option key={f} value={f}>{f}</option>)}</optgroup>
+                  {libraryOnly.length > 0 && <optgroup label="Biblioteca (baixadas)">{libraryOnly.map((f) => <option key={f} value={f}>{f}</option>)}</optgroup>}
+                  {project.font && !comicFonts.includes(project.font) && !libraryFonts.includes(project.font) && <option value={project.font}>{project.font}</option>}
+                </select>
+              </label>
+              <label className="ws-switch"><input type="checkbox" checked={project.autoFont !== false} onChange={(e) => setProject({ ...project, autoFont: e.target.checked, detectedFont: e.target.checked ? undefined : project.detectedFont })}/><span>Detectar a fonte dos balões</span></label>
+              {project.detectedFont && <p className="ws-muted">Original: <b>{project.detectedFont}</b> · <button type="button" className="ws-link" onClick={() => setProject({ ...project, detectedFont: undefined })}>detectar de novo</button></p>}
+              <div className="ws-translate-actions">
+                <Button variant="secondary" onClick={() => { setSelectMode(true); setView("pages"); }} disabled={batchBusy || !items.length}><ListChecks size={15}/> Escolher páginas</Button>
+                <Button variant="ghost" onClick={() => void processChapter("failed")} disabled={batchBusy || !stats.error}><RefreshCw size={15}/> Refazer falhas ({stats.error})</Button>
+              </div>
+            </section>
+
+            <section className="ws-panel ws-glossary">
+              <h3><BookText size={16}/> Glossário {project.work && <small>{project.work}</small>}</h3>
+              {!project.work ? <p className="ws-muted">Dê um nome à obra (acima do título) para guardar termos que valem em todos os capítulos.</p> : <>
+                {glossary.length === 0 && <p className="ws-muted">Nenhum termo ainda. Ex.: nomes, golpes, títulos.</p>}
+                <div className="ws-gloss-list">
+                  {glossary.map((g, i) => (
+                    <div key={i} className="ws-gloss-row">
+                      <input aria-label="Termo original" value={g.original} placeholder="Original" onChange={(e) => setGloss(glossary.map((x, j) => j === i ? { ...x, original: e.target.value } : x))}/>
+                      <input aria-label="Tradução" value={g.translation} placeholder="Tradução" onChange={(e) => setGloss(glossary.map((x, j) => j === i ? { ...x, translation: e.target.value } : x))}/>
+                      <button aria-label="Remover termo" onClick={() => setGloss(glossary.filter((_, j) => j !== i))}><X size={14}/></button>
+                    </div>
+                  ))}
+                </div>
+                <Button variant="ghost" size="sm" onClick={() => setGloss([...glossary, { original: "", translation: "" }])}><Plus size={14}/> Adicionar termo</Button>
+              </>}
+            </section>
+          </aside>
+        </div>
+      </main>
 
       {(selectMode || selected.size > 0) && !editing && !readerOpen && (
-        <div className="dash-selbar" role="toolbar" aria-label="Páginas selecionadas">
+        <div className="ws-selbar" role="toolbar" aria-label="Páginas selecionadas">
           <strong>{selected.size}</strong><span>selecionada(s)</span>
           <Button size="sm" onClick={() => void translateSelected()} disabled={batchBusy || !selected.size}><Sparkles size={14}/> Traduzir</Button>
           <Button size="sm" variant="secondary" onClick={() => void processChapter("selected")} disabled={batchBusy || !selected.size} title="Uma por vez, usando o resumo das páginas anteriores">Em ordem</Button>
@@ -609,7 +666,7 @@ function Index() {
           <Button size="sm" variant="ghost" onClick={() => { setSelected(new Set()); setSelectMode(false); }} aria-label="Cancelar seleção"><X size={14}/></Button>
         </div>
       )}
-      {showKeys && <div className="dash-modal" role="dialog" aria-label="Atalhos" onClick={() => setShowKeys(false)}><div onClick={(e) => e.stopPropagation()}>
+      {showKeys && <div className="ws-modal" role="dialog" aria-label="Atalhos" onClick={() => setShowKeys(false)}><div onClick={(e) => e.stopPropagation()}>
         <h2>Atalhos do editor</h2>
         <dl>{[["V", "Mover objetos"], ["R", "Selecionar região"], ["B", "Pincel"], ["I", "Conta-gotas"], ["T", "Texto"], ["L", "Balão"], ["Ctrl+Z / Ctrl+Y", "Desfazer / refazer"], ["Ctrl+D", "Duplicar objeto"], ["Delete", "Excluir objeto"], ["F", "Preencher região com a cor"], ["Setas", "Mover objeto (Shift = 10px)"], ["+ / −", "Zoom"], ["PageUp / PageDown", "Página anterior / próxima"], ["Ctrl+S", "Salvar"], ["Esc", "Fechar"]].map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
         <Button onClick={() => setShowKeys(false)}>Entendi</Button>
@@ -648,6 +705,6 @@ function Index() {
           onSave={(dataUrl) => { updateItem(editing.id, { dataUrl, edited: true }); setEditingId(null); setStatus("Página salva."); }}
         />
       )}
-    </main>
+    </div>
   );
 }
