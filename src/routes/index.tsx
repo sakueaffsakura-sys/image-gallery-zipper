@@ -5,7 +5,7 @@ import { importFromApi } from "@/lib/api-import.functions";
 import { extractImages } from "@/lib/api-import";
 import { zipSync, type Zippable } from "fflate";
 import { Button } from "@/components/ui/button";
-import { ArrowDownAZ, BookOpen, CopyPlus, RotateCcw, Search, CheckCircle2, CircleStop, FileArchive, FileText, FolderOpen, Images, Keyboard, Link2, Pencil, Play, Plus, RefreshCw, Sparkles, Trash2, TriangleAlert, Upload, X } from "lucide-react";
+import { Menu, ArrowDownAZ, BookOpen, CopyPlus, RotateCcw, Search, CheckCircle2, CircleStop, FileArchive, FileText, FolderOpen, Images, Keyboard, Link2, Pencil, Play, Plus, RefreshCw, Sparkles, Trash2, TriangleAlert, Upload, X } from "lucide-react";
 import { ImageEditor } from "@/components/ImageEditor";
 import { ReaderMode } from "@/components/ReaderMode";
 import { AiAccountDialog } from "@/components/AiAccountDialog";
@@ -50,6 +50,7 @@ function Index() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [showKeys, setShowKeys] = useState(false);
   const [search, setSearch] = useState("");
+  const [sideOpen, setSideOpen] = useState(false);
   const stopRequested = useRef(false);
   const loadImage = useServerFn(fetchImageData);
   const runAnalyzeChapter = useServerFn(analyzeChapter);
@@ -338,9 +339,15 @@ function Index() {
 
   return (
     <main className="dash">
-      <aside className="dash-side">
+      <div className="dash-mobilebar">
+        <button aria-label="Abrir capítulos" onClick={() => setSideOpen(true)}><Menu size={20}/></button>
         <div className="dash-brand"><span>ZIPSHOT</span><em>STUDIO</em></div>
-        <Button className="w-full" onClick={createProject}><Plus size={16}/> Novo capítulo</Button>
+        <span className="dash-mobile-count">{items.length} pág.</span>
+      </div>
+      {sideOpen && <div className="dash-backdrop" onClick={() => setSideOpen(false)}/>}
+      <aside className={`dash-side ${sideOpen ? "open" : ""}`}>
+        <div className="dash-brand"><span>ZIPSHOT</span><em>STUDIO</em></div>
+        <Button className="w-full" onClick={() => { createProject(); setSideOpen(false); }}><Plus size={16}/> Novo capítulo</Button>
         <Button variant="ghost" className="w-full" onClick={duplicateProject}><CopyPlus size={16}/> Duplicar capítulo</Button>
         <Button variant="ghost" className="w-full" onClick={() => setAiOpen(true)}><Sparkles size={16}/> Conta de IA</Button>
         <AiAccountDialog open={aiOpen} onOpenChange={setAiOpen}/>
@@ -352,7 +359,7 @@ function Index() {
               <ul>
                 {list.map((p) => (
                   <li key={p.id} className={p.id === project.id ? "active" : ""}>
-                    <button onClick={() => { setProject(p); setSelected(new Set()); }}>
+                    <button onClick={() => { setProject(p); setSelected(new Set()); setSideOpen(false); }}>
                       <FolderOpen size={14}/><span><strong>{p.name || "Sem nome"}</strong><small>{p.items.length} pág. · {p.items.length ? Math.round((p.items.filter((i) => i.processState === "done" || i.edited).length / p.items.length) * 100) : 0}% · {new Date(p.updatedAt).toLocaleDateString("pt-BR")}</small></span>
                     </button>
                     <button aria-label="Excluir projeto" className="dash-del" onClick={() => void removeProject(p.id)}><Trash2 size={13}/></button>
