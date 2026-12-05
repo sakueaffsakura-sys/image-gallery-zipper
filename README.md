@@ -4,7 +4,7 @@ Estúdio no navegador para montar, traduzir e exportar capítulos de mangá, man
 
 ## O que faz
 
-- **Importar páginas**: cole links de imagens, um link de API JSON (ou o próprio JSON) ou envie arquivos do computador.
+- **Importar páginas**: cole links de imagens, um link de API JSON (ou o próprio JSON), envie imagens ou um arquivo **.cbz / .zip** (lê o ComicInfo.xml para nome da obra e capítulo).
 - **Organizar**: arraste para reordenar, ordene por nome, selecione e remova páginas.
 - **Traduzir com IA**: lê o capítulo 2 páginas por vez (3 quando uma fala é cortada), traduz para pt-BR, apaga só o texto original e escreve a tradução no balão. Arte atrás das letras é reconstruída só onde precisa.
 - **Glossário por obra**: termos fixos valem para todos os capítulos da mesma obra.

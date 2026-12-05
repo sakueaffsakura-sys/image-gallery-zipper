@@ -128,12 +128,49 @@ function Index() {
     setStatus(next.length ? `${next.length} página(s) adicionada(s).` : "Nenhum link novo de imagem encontrado.");
   }
 
-  async function addFiles(files: FileList | null) {
-    const list = Array.from(files ?? []).filter((f) => f.type.startsWith("image/")).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-    if (!list.length) return setStatus("Nenhum arquivo de imagem selecionado.");
-    const read = (f: File) => new Promise<Item>((ok, fail) => { const fr = new FileReader(); fr.onload = () => ok({ id: uid(), url: f.name, dataUrl: String(fr.result) }); fr.onerror = fail; fr.readAsDataURL(f); });
-    try { const next = await Promise.all(list.map(read)); setItems((p) => [...p, ...next]); setStatus(`${next.length} página(s) do computador adicionada(s).`); }
-    catch { setStatus("Não foi possível ler alguns arquivos."); }
+  /** Accepts images and comic archives (.cbz / .zip): archive pages are unpacked in the browser in natural order. */
+  async function addFiles(files: FileList | File[] | null) {
+    const all = Array.from(files ?? []);
+    const isArchive = (f: File) => /\.(cbz|zip)$/i.test(f.name) || /zip/.test(f.type);
+    const images = all.filter((f) => f.type.startsWith("image/") || IMG_RE.test(f.name));
+    const archives = all.filter(isArchive);
+    if (!images.length && !archives.length) return setStatus("Escolha imagens ou um arquivo .cbz / .zip.");
+    const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, undefined, { numeric: true });
+    const toDataUrl = (blob: Blob) => new Promise<string>((ok, fail) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result)); fr.onerror = () => fail(fr.error); fr.readAsDataURL(blob); });
+    const mimeOf = (name: string) => { const e = name.split(".").pop()?.toLowerCase(); return e === "png" ? "image/png" : e === "webp" ? "image/webp" : e === "gif" ? "image/gif" : e === "avif" ? "image/avif" : e === "bmp" ? "image/bmp" : "image/jpeg"; };
+    try {
+      const next: Item[] = [];
+      let title = "";
+      for (const f of archives.sort(byName)) {
+        setStatus(`Abrindo ${f.name}…`);
+        const { unzip } = await import("fflate");
+        const entries = await new Promise<Record<string, Uint8Array>>((ok, fail) => {
+          void f.arrayBuffer().then((buf) => unzip(new Uint8Array(buf), {
+            // Skip folders, macOS junk and anything that is not a page image (ComicInfo.xml is read for the title).
+            filter: (e) => !e.name.endsWith("/") && !/(^|\/)(__MACOSX|\.)/.test(e.name) && (IMG_RE.test(e.name) || /comicinfo\.xml$/i.test(e.name)),
+          }, (err, data) => err ? fail(err) : ok(data)), fail);
+        });
+        const info = Object.entries(entries).find(([n]) => /comicinfo\.xml$/i.test(n));
+        if (info && !title) {
+          const xml = new TextDecoder().decode(info[1]);
+          const tag = (t: string) => xml.match(new RegExp(`<${t}>([^<]*)</${t}>`, "i"))?.[1]?.trim() ?? "";
+          const series = tag("Series"), num = tag("Number"), name = tag("Title");
+          title = [series, num !== "" ? `Cap. ${num}` : "", name].filter(Boolean).join(" — ");
+        }
+        const pages = Object.entries(entries).filter(([n]) => IMG_RE.test(n)).map(([name, bytes]) => ({ name, bytes })).sort(byName);
+        if (!pages.length) { setStatus(`${f.name} não tem imagens.`); continue; }
+        for (const pg of pages) next.push({ id: uid(), url: `${f.name}/${pg.name}`, dataUrl: await toDataUrl(new Blob([pg.bytes as BlobPart], { type: mimeOf(pg.name) })) });
+      }
+      for (const f of images.sort(byName)) next.push({ id: uid(), url: f.name, dataUrl: await toDataUrl(f) });
+      setItems((p) => [...p, ...next]);
+      if (title && project && (!project.items.length || /^Capítulo \d+$/.test(project.name))) {
+        const series = title.split(" — ")[0] ?? "";
+        setProject((p) => p ? { ...p, name: title.replace(`${series} — `, "") || title, work: p.work || series } : p);
+      }
+      setStatus(`${next.length} página(s) adicionada(s)${archives.length ? ` de ${archives.map((a) => a.name).join(", ")}` : ""}.`);
+    } catch (e) {
+      setStatus(`Não foi possível abrir o arquivo${e instanceof Error && e.message ? `: ${e.message}` : "."} Confira se é um .cbz/.zip válido (.cbr/RAR não é suportado).`);
+    }
   }
 
   async function sourceDataUrl(item: Item) {
@@ -562,7 +599,7 @@ function Index() {
               <Link2 size={16} className="ws-import-icon"/>
               <textarea value={raw} onChange={(e) => setRaw(e.target.value)} rows={1} placeholder="Cole links de imagens, link de API ou JSON…" onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) void add(); }}/>
               <Button size="sm" onClick={() => void add()} disabled={!parsed.length && !/^[[{]/.test(raw.trim())}><Plus size={15}/> Adicionar{parsed.length ? ` (${parsed.length})` : ""}</Button>
-              <label className="ws-upload" title="Enviar imagens do computador"><Upload size={15}/><span>Enviar</span><input type="file" accept="image/*" multiple className="hidden" onChange={(e) => { void addFiles(e.target.files); e.target.value = ""; }}/></label>
+              <label className="ws-upload" title="Enviar imagens ou arquivo .cbz / .zip"><Upload size={15}/><span>Enviar</span><input type="file" accept="image/*,.cbz,.zip,application/zip,application/vnd.comicbook+zip" multiple className="hidden" onChange={(e) => { void addFiles(e.target.files); e.target.value = ""; }}/></label>
               <label className="ws-check" title="Ignorar links que não são imagens"><input type="checkbox" checked={onlyImages} onChange={(e) => setOnlyImages(e.target.checked)}/> Só imagens</label>
             </div>
 
@@ -583,9 +620,9 @@ function Index() {
               <label className="ws-empty">
                 {items.length ? <span>Nenhuma página neste filtro.</span> : <>
                   <span className="ws-empty-icon"><Upload size={22}/></span>
-                  <strong>Arraste imagens aqui</strong>
+                  <strong>Arraste imagens ou um .cbz aqui</strong>
                   <span>ou toque para escolher do aparelho. Também dá para colar links acima.</span>
-                  <input type="file" accept="image/*" multiple className="hidden" onChange={(e) => { void addFiles(e.target.files); e.target.value = ""; }}/>
+                  <input type="file" accept="image/*,.cbz,.zip,application/zip,application/vnd.comicbook+zip" multiple className="hidden" onChange={(e) => { void addFiles(e.target.files); e.target.value = ""; }}/>
                 </>}
               </label>
             ) : (
